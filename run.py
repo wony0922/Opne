@@ -1,7 +1,8 @@
 """
 AgenticLinter 원클릭 파이썬 런처
-- 실행 시 의존성 패키지(transformers, torch, pynput 등)를 자동 검사하고 누락 시 자동 설치
-- 허깅페이스 오픈소스 트랜스포머(KoBART) 모델을 탑재하여 외부 API 키 입력 없이 즉시 가동
+- 1. 필수 의존성 패키지(transformers, torch 등) 검사 및 자동 설치
+- 2. 허깅페이스 오픈소스 AI 맞춤법 모델(KoBART) 가중치 파일 검사 및 확실한 다운로드 보장
+- 3. 에이전트 워크플로우 기반 실시간 린터 프로그램 실행
 """
 
 import sys
@@ -17,7 +18,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-# 필수 의존성 패키지 목록 (허깅페이스 트랜스포머 포함)
+# 필수 의존성 패키지 목록
 REQUIRED_PACKAGES = {
     "pynput": "pynput>=1.8.0",
     "requests": "requests>=2.31.0",
@@ -27,9 +28,11 @@ REQUIRED_PACKAGES = {
     "transformers": "transformers>=4.30.0"
 }
 
+MODEL_NAME = "heewon/kobart-spell-checker"
+
 def check_and_install_dependencies():
     print("====================================================================")
-    print("  ⚡ AgenticLinter (오픈소스 트랜스포머 AI 맞춤법 린터) 가동 준비")
+    print("  ⚡ AgenticLinter (오픈소스 AI 맞춤법 린터) 가동 준비")
     print("====================================================================")
     print("\n[1/3] 필수 의존성 및 AI 딥러닝 패키지 검사 중...")
     missing_packages = []
@@ -41,8 +44,7 @@ def check_and_install_dependencies():
 
     if missing_packages:
         print(f"[*] 누락된 패키지 감지: {missing_packages}")
-        print("[*] 필요한 패키지를 인터넷에서 자동으로 다운로드 및 설치합니다...")
-        print("    (transformers, torch 등 최초 1회 자동 설치)")
+        print("[*] 필요한 패키지를 자동으로 설치합니다...")
         req_file = Path(__file__).resolve().parent / "requirements.txt"
         if req_file.exists():
             cmd = [sys.executable, "-m", "pip", "install", "-r", str(req_file)]
@@ -60,8 +62,26 @@ def check_and_install_dependencies():
     else:
         print("[*] 모든 필수 의존성 패키지가 정상적으로 준비되어 있습니다.")
 
+def ensure_model_downloaded():
+    """트랜스포머 모델 가중치가 완전히 다운로드되어 있는지 검사하고 보장"""
+    print(f"\n[2/3] AI 트랜스포머 모델({MODEL_NAME}) 가중치 검사 중...")
+    print("    (최초 1회만 약 495MB를 다운로드하며, 이후에는 캐시에서 즉시 로드됩니다)")
+    
+    try:
+        from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+        print(f"[*] 모델 가중치 파일 확인 및 로딩 시작...")
+        # 이 단계에서 다운로드가 덜 되었거나 끊겼다면 허깅페이스가 자동으로 이어서 다운로드 완료함
+        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+        model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_NAME)
+        print("[*] ✅ KoBART 맞춤법 AI 모델(신경망 두뇌) 준비 완료!")
+        return True
+    except Exception as e:
+        print(f"\n[주의] AI 모델 다운로드 중 지연/오류 발생: {e}")
+        print("      -> 인터넷 연결이 끊겼거나 방화벽 환경일 수 있습니다.")
+        print("      -> 안전을 위해 내장 지능형 규칙/RAG 엔진으로 백업 구동됩니다.")
+        return False
+
 def ensure_env_file():
-    print("\n[2/3] AI 엔진 설정 확인 중...")
     base_dir = Path(__file__).resolve().parent
     env_file = base_dir / ".env"
     example_file = base_dir / ".env.example"
@@ -69,9 +89,6 @@ def ensure_env_file():
     if not env_file.exists() and example_file.exists():
         content = example_file.read_text(encoding="utf-8")
         env_file.write_text(content, encoding="utf-8")
-
-    print("[*] 오픈소스 트랜스포머 AI (KoBART Spell-Checker) 기본 탑재 완료!")
-    print("    >> 별도의 API 키 발급/입력 없이 즉시 무료로 동작합니다. <<")
 
 def run_app():
     print("\n[3/3] 프로그램을 실행합니다!")
@@ -95,5 +112,6 @@ def run_app():
 
 if __name__ == "__main__":
     check_and_install_dependencies()
+    ensure_model_downloaded()
     ensure_env_file()
     run_app()

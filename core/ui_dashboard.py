@@ -65,7 +65,7 @@ class LinterDashboardUI:
         title_lbl.pack(anchor="w")
 
         sub_lbl = tk.Label(
-            title_box, text="지능시스템 (01~11강) 융합 실시간 AI 맞춤법 린터", font=("Malgun Gothic", 9), fg=fg_muted, bg=bg_card
+            title_box, text="실시간 AI 맞춤법 & 텍스트 교정 린터", font=("Malgun Gothic", 9), fg=fg_muted, bg=bg_card
         )
         sub_lbl.pack(anchor="w")
 

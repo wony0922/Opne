@@ -6,26 +6,11 @@
 
 ---
 
-## 📚 지능시스템 01~11강 핵심 이론 연계
-
-| 강의 | 적용 기술 | 프로그램 내 구현 모듈 |
-| :--- | :--- | :--- |
-| **01~02강** | **NLP 텍스트 전처리 & 토큰화** | `core/preprocessor.py`<br>• 연속 공백 정규화 및 문장 분절(Sentence Boundary Detection)<br>• 한글 음절 초성/중성/종성 분해 및 두벌식 키스트로크 오토마타 조립 |
-| **03~04강** | **임베딩 & Transformer 구조** | `core/transformer_model.py` & `core/embedding.py`<br>• **Hugging Face 오픈소스 트랜스포머(KoBART Seq2Seq)** 모델 탑재<br>• 자모 N-gram 코사인 유사도(Cosine Similarity)를 통한 원문 의미 왜곡 방지 가드레일 |
-| **05강** | **프롬프트 엔지니어링 & ICL** | `core/llm_client.py`<br>• 다중 에러 추출(Diff Parser) 및 정형화된 JSON 에러 스키마(`wrong`, `fixed`, `reason`) 생성 |
-| **06 & 11강**| **RAG & Long-term Memory** | `core/memory.py`<br>• 한국어 어문 규정 RAG 검색기 + 사용자 개인 단어장(고유명사) 영구 기억 저장소 |
-| **07~08강** | **AI 에이전트 시스템 설계** | `core/agents.py`<br>• **Perception**(입력 버퍼 감지) ➔ **Reasoning**(추론) ➔ **Action**(오버레이 UI) 제어 루프 |
-| **09강** | **Tool Calling & MCP** | `core/tools.py`<br>• `search_spelling_rule`, `add_user_vocabulary` 등 에이전트 도구 카탈로그 표준화 |
-| **10강** | **Multi-Agent Collaboration** | `core/agents.py`<br>• **Watcher**(감시) ➔ **Proofreader**(교정) ➔ **Validator**(검증) ➔ **UI Coordinator**(안내) |
-
----
-
 ## 🤖 탑재된 오픈소스 AI 모델 소개
 
 - **모델명**: [KoBART Spell-Checker (`heewon/kobart-spell-checker`)](https://huggingface.co/heewon/kobart-spell-checker)
 - **모델 설명**:
   - **SK Telecom의 KoBART(Korean BART) 아키텍처를 기반으로 한국어 맞춤법 교정에 특화 파인튜닝된 Seq2Seq 트랜스포머 모델입니다.**
-  - **지능시스템 04강 (Transformer와 대규모 언어모델 구조)의 핵심 이론을 완벽하게 구현한 모듈입니다.**
   - 한국어 위키백과, 뉴스, 도서 등 수십 GB의 대규모 말뭉치로 사전 훈련(Pre-trained)된 인코더-디코더(BART) 구조 위에, 국립국어원 표준 교정 데이터셋을 노이즈 복원(Denoising Autoencoder) 방식으로 학습시켜 문맥에 맞는 자연스러운 맞춤법 및 띄어쓰기 교정을 수행합니다.
 
 ---
