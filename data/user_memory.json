@@ -1,0 +1,15 @@
+{
+  "user_vocabulary": [
+    "인공지능",
+    "지능시스템",
+    "LLM",
+    "RAG",
+    "Agentic",
+    "프롬프트",
+    "임베딩",
+    "토큰화",
+    "쿠버네티스"
+  ],
+  "ignored_rules": [],
+  "history": []
+}

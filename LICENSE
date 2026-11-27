@@ -1,0 +1,74 @@
+================================================================================
+AGENTICLINTER OPEN SOURCE LICENSES & NOTICES
+================================================================================
+
+This project incorporates and uses several open-source libraries and pre-trained
+models. Below is the list of components, their copyrights, and their respective
+licenses.
+
+--------------------------------------------------------------------------------
+1. KoBART Spell-Checker & SKT KoBART Base
+--------------------------------------------------------------------------------
+- Model: heewon/kobart-spell-checker (Base: skt/kobart-base-v1)
+- Authors: heewon, SK Telecom
+- License: Apache License 2.0
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at:
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+--------------------------------------------------------------------------------
+2. Hugging Face Transformers
+--------------------------------------------------------------------------------
+- Copyright: (c) Hugging Face Inc.
+- License: Apache License 2.0
+
+Licensed under the Apache License, Version 2.0.
+
+--------------------------------------------------------------------------------
+3. PyTorch (torch)
+--------------------------------------------------------------------------------
+- Copyright: (c) 2016-present, Meta Platforms, Inc. and affiliates.
+- License: Modified BSD License (BSD 3-Clause)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED.
+
+--------------------------------------------------------------------------------
+4. pynput
+--------------------------------------------------------------------------------
+- Copyright: (c) 2015-2023 Moses Palmer
+- License: GNU Lesser General Public License v3.0 (LGPL-3.0)
+
+This project dynamically imports `pynput` as an external library without any
+modification to its source code. In compliance with LGPL-3.0, users are free
+to replace or update the `pynput` library independently.
+
+Full LGPL-3.0 text is available at:
+    https://www.gnu.org/licenses/lgpl-3.0.html
+
+--------------------------------------------------------------------------------
+5. NumPy & python-dotenv
+--------------------------------------------------------------------------------
+- License: BSD 3-Clause License
+- Copyright (c) NumPy Developers / Saurabh Kumar

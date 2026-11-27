@@ -1,0 +1,1 @@
+# AgenticLinter Core Package
