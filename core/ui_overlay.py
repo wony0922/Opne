@@ -20,6 +20,10 @@ class FloatingLinterUI:
         self.toast: Optional[tk.Toplevel] = None
         self.current_result: Optional[Dict[str, Any]] = None
         self.is_ready = False
+        # Esc 무시 플래그: True이면 동일 오류로 팝업을 다시 띄우지 않음
+        self.popup_ignored: bool = False
+        # 마지막 오류 목록 (변경 감지용)
+        self.last_error_keys: Optional[list] = None
 
     def init_ui(self):
         """메인 Tkinter 루프 초기화 (메인 스레드에서 실행)"""
@@ -193,12 +197,16 @@ class FloatingLinterUI:
             self.window.geometry(f"{w}x{h}+{screen_w - w - 24}+{screen_h - h - 70}")
             self.window.lift()
             self.window.attributes("-topmost", True)
+            # overrideredirect 창은 포커스가 없어 Esc 바인딩이 동작하지 않음 → 강제로 포커스 획득
+            self.window.focus_force()
 
         self.root.after(0, _render_card)
 
     def close_card(self):
         if self.window and self.window.winfo_exists():
             self.window.destroy()
+        # Mark that user manually ignored the popup
+        self.popup_ignored = True
 
     def _apply_correction(self):
         if self.current_result:

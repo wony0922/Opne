@@ -138,7 +138,12 @@ class AgenticLinterApp:
                         self.dashboard.add_history_entry(w, f, corrected)
 
                     # 우측 하단 플로팅 린터 팝업 카드 표시
-                    self.overlay_ui.show_linter_card(result)
+                    # 같은 오류 집합에 대해 사용자가 Esc로 무시한 경우 재출현 방지
+                    new_keys = [(e.get('wrong'), e.get('fixed')) for e in errors]
+                    if not self.overlay_ui.popup_ignored or self.overlay_ui.last_error_keys != new_keys:
+                        self.overlay_ui.popup_ignored = False
+                        self.overlay_ui.last_error_keys = new_keys
+                        self.overlay_ui.show_linter_card(result)
                 else:
                     print("  ✔ [검사 통과] 맞춤법 오류 없음")
             except Exception as e:

@@ -2,11 +2,13 @@
 AgenticLinter 원클릭 파이썬 런처
 - 1. 필수 의존성 패키지(transformers, torch 등) 검사 및 자동 설치
 - 2. 허깅페이스 오픈소스 AI 맞춤법 모델(KoBART) 가중치 파일 검사 및 확실한 다운로드 보장
+     - 로드 오류 발생 시 손상된 캐시 삭제 → 최대 2회 자동 재다운로드
 - 3. 에이전트 워크플로우 기반 실시간 린터 프로그램 실행
 """
 
 import sys
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -29,6 +31,21 @@ REQUIRED_PACKAGES = {
 }
 
 MODEL_NAME = "heewon/kobart-spell-checker"
+_HF_CACHE_DIR = Path.home() / ".cache" / "huggingface" / "hub"
+
+def _model_cache_path() -> Path:
+    folder = "models--" + MODEL_NAME.replace("/", "--")
+    return _HF_CACHE_DIR / folder
+
+def _delete_model_cache():
+    """손상된 모델 캐시를 삭제한다."""
+    cache_path = _model_cache_path()
+    if cache_path.exists():
+        print(f"[*] 손상된 캐시 폴더 삭제 중: {cache_path}")
+        shutil.rmtree(cache_path, ignore_errors=True)
+        print("[*] 캐시 삭제 완료.")
+    else:
+        print("[*] 캐시 폴더가 없습니다. 신규 다운로드를 진행합니다.")
 
 def check_and_install_dependencies():
     print("====================================================================")
@@ -62,24 +79,42 @@ def check_and_install_dependencies():
     else:
         print("[*] 모든 필수 의존성 패키지가 정상적으로 준비되어 있습니다.")
 
+def _try_load_model():
+    """모델을 한 번 로드 시도. 성공이면 True, 실패이면 오류 메시지 반환."""
+    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_NAME)
+    _ = model.eval()
+    return True
+
 def ensure_model_downloaded():
-    """트랜스포머 모델 가중치가 완전히 다운로드되어 있는지 검사하고 보장"""
+    """트랜스포머 모델 가중치가 완전히 다운로드되어 있는지 검사.
+    오류 발생 시 캐시 삭제 후 최대 2회 재다운로드 시도."""
     print(f"\n[2/3] AI 트랜스포머 모델({MODEL_NAME}) 가중치 검사 중...")
     print("    (최초 1회만 약 495MB를 다운로드하며, 이후에는 캐시에서 즉시 로드됩니다)")
-    
-    try:
-        from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
-        print(f"[*] 모델 가중치 파일 확인 및 로딩 시작...")
-        # 이 단계에서 다운로드가 덜 되었거나 끊겼다면 허깅페이스가 자동으로 이어서 다운로드 완료함
-        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-        model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_NAME)
-        print("[*] ✅ KoBART 맞춤법 AI 모델(신경망 두뇌) 준비 완료!")
-        return True
-    except Exception as e:
-        print(f"\n[주의] AI 모델 다운로드 중 지연/오류 발생: {e}")
-        print("      -> 인터넷 연결이 끊겼거나 방화벽 환경일 수 있습니다.")
-        print("      -> 안전을 위해 내장 지능형 규칙/RAG 엔진으로 백업 구동됩니다.")
-        return False
+
+    MAX_RETRY = 2
+    for attempt in range(1, MAX_RETRY + 2):
+        try:
+            if attempt > 1:
+                print(f"\n[*] 재시도 {attempt - 1}/{MAX_RETRY}회 — 손상된 캐시를 삭제하고 재다운로드합니다...")
+                _delete_model_cache()
+            else:
+                print(f"[*] 모델 가중치 파일 확인 및 로딩 시작...")
+
+            _try_load_model()
+            print("[*] ✅ KoBART 맞춤법 AI 모델(신경망 두뇌) 준비 완료!")
+            return True
+
+        except Exception as e:
+            err_msg = str(e)
+            print(f"\n[주의] AI 모델 로드/다운로드 오류 (시도 {attempt}): {err_msg}")
+            if attempt > MAX_RETRY:
+                print("      -> 재시도 한도 초과.")
+                print("      -> 안전을 위해 내장 지능형 규칙/RAG 엔진으로 백업 구동됩니다.")
+                return False
+
+    return False
 
 def ensure_env_file():
     base_dir = Path(__file__).resolve().parent

@@ -4,15 +4,38 @@
 - Model: heewon/kobart-spell-checker (Base: SKT KoBART)
 - License: Apache-2.0 / MIT
 - 외부 API 키 입력 없이 로컬 신경망 추론으로 맞춤법/오탈자 교정 수행
+- 모델 로드 오류 시 캐시 삭제 후 자동 재다운로드 (최대 2회 재시도)
 """
 
 import difflib
+import shutil
 import threading
+from pathlib import Path
 from typing import Dict, List, Optional
 from core.korean_rules import KoreanRuleEngine
 
+# Hugging Face 캐시 기본 경로
+_HF_CACHE_DIR = Path.home() / ".cache" / "huggingface" / "hub"
+
+def _get_model_cache_dir(model_name: str) -> Path:
+    """heewon/kobart-spell-checker → models--heewon--kobart-spell-checker"""
+    folder = "models--" + model_name.replace("/", "--")
+    return _HF_CACHE_DIR / folder
+
+def _delete_model_cache(model_name: str):
+    """손상된 모델 캐시 폴더를 삭제한다."""
+    cache_path = _get_model_cache_dir(model_name)
+    if cache_path.exists():
+        print(f"[*] [Transformer] 손상된 캐시 삭제 중: {cache_path}")
+        shutil.rmtree(cache_path, ignore_errors=True)
+        print("[*] [Transformer] 캐시 삭제 완료. 재다운로드를 시도합니다...")
+    else:
+        print("[*] [Transformer] 캐시 없음 — 신규 다운로드를 시도합니다...")
+
 class TransformerSpellChecker:
     """KoBART 기반 오픈소스 트랜스포머 맞춤법 교정기"""
+    MAX_RETRY = 2  # 오류 발생 시 최대 재시도 횟수
+
     def __init__(self, model_name: str = "heewon/kobart-spell-checker"):
         self.model_name = model_name
         self.tokenizer = None
@@ -22,28 +45,43 @@ class TransformerSpellChecker:
         self._lock = threading.Lock()
 
         # 비동기로 모델 로딩 시작 (초기 실행 지연 방지)
-        threading.Thread(target=self._load_model, daemon=True).start()
+        threading.Thread(target=self._load_model_with_retry, daemon=True).start()
+
+    def _load_model_with_retry(self):
+        """오류 발생 시 캐시 삭제 후 재다운로드 (최대 MAX_RETRY회)"""
+        for attempt in range(1, self.MAX_RETRY + 2):  # 1회 초기 시도 + MAX_RETRY 재시도
+            try:
+                if attempt > 1:
+                    print(f"[*] [Transformer] 재시도 {attempt - 1}/{self.MAX_RETRY}회 — 캐시 삭제 후 재다운로드...")
+                    _delete_model_cache(self.model_name)
+
+                self._load_model()
+
+                if self.is_loaded:
+                    return  # 성공
+
+            except Exception as e:
+                self.load_error = str(e)
+                print(f"[*] [Transformer] 로드 오류 (시도 {attempt}): {e}")
+                if attempt > self.MAX_RETRY:
+                    print("[*] [Transformer] 재시도 한도 초과. 규칙 엔진으로 대체 가동됩니다.")
 
     def _load_model(self):
-        try:
-            print(f"[*] [Transformer] 오픈소스 모델 로딩 중: {self.model_name}")
-            print("    (첫 실행 시 Hugging Face에서 모델 가중치를 자동으로 다운로드합니다)")
-            from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
-            import torch
+        print(f"[*] [Transformer] 오픈소스 모델 로딩 중: {self.model_name}")
+        print("    (첫 실행 시 Hugging Face에서 모델 가중치를 자동으로 다운로드합니다)")
+        from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+        import torch
 
-            tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-            model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name)
-            model.eval()
+        tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name)
+        model.eval()
 
-            with self._lock:
-                self.tokenizer = tokenizer
-                self.model = model
-                self.is_loaded = True
-            print("[*] [Transformer] KoBART 맞춤법 모델 로딩 완료! (Zero-API 딥러닝 추론 준비됨)")
-        except Exception as e:
-            self.load_error = str(e)
-            print(f"[*] [Transformer] 모델 로드 대기/오류: {e}")
-            print("    (내장 지능형 규칙 엔진으로 즉각 안전 대체 가동됩니다)")
+        with self._lock:
+            self.tokenizer = tokenizer
+            self.model = model
+            self.is_loaded = True
+            self.load_error = None
+        print("[*] [Transformer] KoBART 맞춤법 모델 로딩 완료! (Zero-API 딥러닝 추론 준비됨)")
 
     def proofread(self, text: str) -> Dict:
         """트랜스포머 모델 추론 실행 (미로딩 시 룰 엔진 Fallback)"""
@@ -114,3 +152,4 @@ class TransformerSpellChecker:
             })
 
         return errors
+

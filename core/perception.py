@@ -95,7 +95,7 @@ class KeyboardPerceptionManager:
             return
 
         # 1. 영타 -> 한글 오토마타 변환 (두벌식 합성)
-        hangul_text = HangulAutomata.assemble(raw_text)
+        hangul_text = HangulAutomata.assemble(raw_text) if any(ord(ch) > 127 for ch in raw_text) else ''
         
         # 유효한 한글 또는 문자열이면 전달
         target_text = hangul_text if hangul_text else raw_text
