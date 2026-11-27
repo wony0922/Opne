@@ -1,10 +1,10 @@
 """
 [01~02강 전처리 & 05강 규칙 기반 한국어 맞춤법 교정 엔진]
-- ㅂ 불규칙 활용 오류 (반가어 -> 반가워, 고마어 -> 고마워 등)
-- 받침 탈락/소리나는 대로 표기 (업어 -> 없어, 잇어 -> 있어, 갓어 -> 갔어 등)
-- 되/돼, 안/않 혼동 표기 (안되 -> 안 돼, 되요 -> 돼요 등)
-- 띄어쓰기 및 의존명사 오류
-- 자주 틀리는 한국어 어휘 패턴 매칭
+- 1. 단어 사이 또는 끝에 오타로 끼어든 단독 자모 교정 (예: 밥ㅂ을 -> 밥을, 에듀아이티ㅜ -> 에듀아이티)
+- 2. ㅂ 불규칙 활용 오류 (반가어 -> 반가워, 고마어 -> 고마워 등)
+- 3. 받침 탈락/소리나는 대로 표기 (업어 -> 없어, 잇어 -> 있어, 갓어 -> 갔어 등)
+- 4. 비표준 어미 교정 (먹자구나 -> 먹자꾸나 등)
+- 5. 되/돼, 안/않 혼동 표기 (안되 -> 안 돼, 되요 -> 돼요 등)
 """
 
 import re
@@ -51,7 +51,15 @@ BATCHIM_PATTERNS = [
     (r'\b어뜨케\b', '어떡해', "'어떡해'가 바른 표기입니다."),
 ]
 
-# 3. 되/돼, 안/않, 단어 단위 오류
+# 3. 비표준 어미 및 표현 교정
+EOMI_PATTERNS = [
+    (r'([가-힣]+)자구나\b', r'\1자꾸나', "약속/권유를 나타내는 종결 어미는 '-자꾸나'가 표준어입니다."),
+    (r'([가-힣]+)자나\b', r'\1잖아', "이유를 나타내는 종결 어미는 '-잖아'가 바른 표기입니다."),
+    (r'하구\b', '하고', "'하고'의 구어적 비표준 표기입니다."),
+    (r'어쩌자구\b', '어쩌자고', "'어쩌자고'가 표준어입니다."),
+]
+
+# 4. 고정 어휘 오류 사전
 EXACT_WORD_MISTAKES = {
     "됄까요": ("될까요", "'되-' 뒤에 의문형 어미 '-ㄹ까요'가 결합한 형태입니다."),
     "되요": ("돼요", "'되어요'의 준말은 '돼요'입니다."),
@@ -77,8 +85,6 @@ EXACT_WORD_MISTAKES = {
     "어따대고": ("얻다 대고", "'어디에다'의 준말인 '얻다'에 '대고'가 붙은 형태입니다."),
     "일해라절해라": ("이래라저래라", "'이리 하여라 저리 하여라'의 준말입니다."),
     "골이따분": ("고리타분", "성미나 분위기가 낡고 답답하다는 뜻은 '고리타분'입니다."),
-    "밥ㄴ가어": ("반가워", "오타 표기입니다. '반가워'가 맞습니다."),
-    "반가어!": ("반가워!", "'반갑다'의 활용형은 '반가워'입니다."),
     "모해": ("뭐 해", "'뭐 해'가 바른 표기입니다."),
     "머해": ("뭐 해", "'뭐 해'가 바른 표기입니다."),
     "머야": ("뭐야", "'뭐야'가 바른 표기입니다."),
@@ -91,6 +97,26 @@ class KoreanRuleEngine:
     def proofread(cls, text: str) -> Dict:
         errors = []
         corrected_text = text
+
+        # 0. 단어 내부 또는 끝에 끼어든 단독 자모 오탈자 탐지 (예: 밥ㅂ을 -> 밥을, 에듀아이티ㅜ -> 에듀아이티)
+        # 단, 'ㅋㅋㅋ', 'ㅎㅎㅎ' 등 순수 자음/모음 나열은 의도된 감정 표현이므로 단어에 결합된 것만 탐지
+        jamo_pattern = r'([가-힣]+)([ㄱ-ㅎㅏ-ㅣ]+)([가-힣]*)'
+        for m in list(re.finditer(jamo_pattern, corrected_text)):
+            wrong_word = m.group(0)
+            prefix = m.group(1)
+            jamo = m.group(2)
+            suffix = m.group(3)
+            # 2글자 이상의 순수 ㅋㅋㅋ, ㅎㅎㅎ 등 웃음소리가 단어 끝에 붙은 게 아니면 오타로 교정
+            if jamo in ('ㅋ', 'ㅎ', 'ㅠ', 'ㅜ') and len(jamo) >= 2:
+                continue
+            fixed_word = prefix + suffix
+            if wrong_word != fixed_word and fixed_word:
+                errors.append({
+                    "wrong": wrong_word,
+                    "fixed": fixed_word,
+                    "reason": f"단어에 오타로 입력된 자모 '{jamo}'가 포함되어 있습니다."
+                })
+                corrected_text = corrected_text.replace(wrong_word, fixed_word)
 
         # 1. ㅂ 불규칙 활용 정규식 검사
         for pattern, repl, reason in B_IRREGULAR_PATTERNS:
@@ -120,7 +146,21 @@ class KoreanRuleEngine:
                     })
                     corrected_text = corrected_text.replace(wrong_str, fixed_str)
 
-        # 3. 고정 단어 매핑 검사
+        # 3. 비표준 어미 교정 검사
+        for pattern, repl, reason in EOMI_PATTERNS:
+            matches = list(re.finditer(pattern, corrected_text))
+            for m in matches:
+                wrong_str = m.group(0)
+                fixed_str = re.sub(pattern, repl, wrong_str)
+                if wrong_str != fixed_str:
+                    errors.append({
+                        "wrong": wrong_str,
+                        "fixed": fixed_str,
+                        "reason": reason
+                    })
+                    corrected_text = corrected_text.replace(wrong_str, fixed_str)
+
+        # 4. 고정 단어 매핑 검사
         for wrong, (fixed, reason) in EXACT_WORD_MISTAKES.items():
             if wrong in corrected_text:
                 corrected_text = corrected_text.replace(wrong, fixed)

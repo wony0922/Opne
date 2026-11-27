@@ -19,11 +19,9 @@ class TextPreprocessor:
 
     @staticmethod
     def normalize_whitespace(text: str) -> str:
-        """연속된 공백과 개행 정규화 및 불필요한 단독 자모 정리"""
+        """연속된 공백과 탭/개행 정규화 (원문의 오탈자는 검사기를 위해 보존)"""
         text = re.sub(r'[\r\t\f\v]', ' ', text)
         text = re.sub(r' +', ' ', text)
-        # 단어 앞뒤에 무의미하게 끼어든 단독 자음/모음 정돈
-        text = re.sub(r'([가-힣]+)[ㄱ-ㅎㅏ-ㅣ]+', r'\1', text)
         return text.strip()
 
     @staticmethod

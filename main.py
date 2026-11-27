@@ -3,7 +3,7 @@
 AgenticLinter - 실시간 AI 맞춤법 & 오탈자 검사 에이전트
 지능시스템 (01~11강) 핵심 기술 융합 프로그램
 ====================================================================
-단축키 안내:
+단축키:
   - [Ctrl + Shift + S] : 실시간 감지 ON / OFF 토글
   - [Ctrl + Alt + C]   : 현재 복사된 클립보드 즉시 검사
   - [Tab]              : 검사 팝업에서 교정안 클립보드 복사 적용
@@ -14,6 +14,8 @@ AgenticLinter - 실시간 AI 맞춤법 & 오탈자 검사 에이전트
 import sys
 import threading
 import time
+from typing import Dict, Any, Optional
+import tkinter as tk
 from pynput import keyboard
 
 import config
@@ -21,6 +23,7 @@ from core.memory import SpellingRulesRAG, LongTermMemory
 from core.agents import MultiAgentOrchestrator
 from core.perception import KeyboardPerceptionManager
 from core.ui_overlay import FloatingLinterUI
+from core.ui_dashboard import LinterDashboardUI
 
 class AgenticLinterApp:
     def __init__(self):
@@ -35,13 +38,25 @@ class AgenticLinterApp:
         # 2. Multi-Agent Orchestrator 초기화 (07, 08, 10강)
         self.orchestrator = MultiAgentOrchestrator(self.rag, self.memory)
 
-        # 3. UI Overlay 초기화
-        self.ui = FloatingLinterUI(
+        # 3. Tkinter 루트 윈도우 생성
+        self.root = tk.Tk()
+
+        # 4. 메인 대시보드 GUI 생성
+        self.dashboard = LinterDashboardUI(
+            on_toggle_active=self.set_active_from_gui,
+            on_test_inspect=self.test_inspect_text,
+            is_active_init=True
+        )
+        self.dashboard.build_gui(self.root)
+
+        # 5. 플로팅 린터 팝업 카드 UI 생성
+        self.overlay_ui = FloatingLinterUI(
             on_apply=self.apply_correction,
             on_add_vocab=self.add_to_user_vocab
         )
+        self.overlay_ui.root = self.root
 
-        # 4. Perception 키보드 매니저 초기화
+        # 6. Perception 키보드 매니저 초기화
         self.perception = KeyboardPerceptionManager(
             on_text_ready=self.on_text_detected,
             on_toggle_status=self.on_status_toggled
@@ -61,23 +76,35 @@ class AgenticLinterApp:
         self.perception.start()
         self.hotkeys.start()
 
-        # 클립보드 자동 감시 백그라운드 스레드 시작 (Ctrl+C 복사 시 자동 검사)
+        # 클립보드 자동 감시 백그라운드 스레드 (Ctrl+C 복사 시 자동 검사)
         threading.Thread(target=self._clipboard_watcher_loop, daemon=True).start()
 
-        # 시작 1초 후 가동 확인용 토스트 팝업 자동 표시
-        threading.Thread(target=self._startup_notification, daemon=True).start()
+        # AI 엔진 상태 업데이트 비동기 모니터링
+        threading.Thread(target=self._monitor_ai_status, daemon=True).start()
 
         print("\n[시스템 가동 완료]")
+        print("  • GUI 제어 대시보드 창이 열렸습니다.")
         print("  • 실시간 타이핑 감지 중 (단축키: Ctrl + Shift + S 로 On/Off)")
-        print("  • 복사(Ctrl+C) 자동 감지 및 즉시 검사(Ctrl+Alt+C) 활성화")
-        print("  • 글을 작성하다가 타이핑을 멈추거나 복사하면 우측 하단에 팝업이 뜹니다.\n")
+        print("  • 복사(Ctrl+C) 자동 감지 및 즉시 검사(Ctrl+Alt+C) 활성화\n")
 
-        # UI 메인 루프 (Tkinter 메인 스레드)
-        self.ui.init_ui()
+        # Tkinter 메인 이벤트 루프
+        self.root.mainloop()
 
-    def _startup_notification(self):
-        time.sleep(1.2)
-        self.ui.show_toast("AgenticLinter 실시간 맞춤법 감지 시작됨!", is_active=True)
+    def _monitor_ai_status(self):
+        """AI 모델 로딩 상태를 확인하여 대시보드 뱃지 업데이트"""
+        time.sleep(1.0)
+        # 트랜스포머 체커 참조
+        checker = self.orchestrator.proofreader.llm.transformer_checker
+        while True:
+            if checker.is_loaded:
+                self.dashboard.update_ai_status("KoBART Transformer AI 준비 완료", color="#22c55e")
+                break
+            elif checker.load_error:
+                self.dashboard.update_ai_status("지능형 하이브리드 엔진 가동 중", color="#38bdf8")
+                break
+            else:
+                self.dashboard.update_ai_status("AI 모델 준비 중...", color="#f59e0b")
+            time.sleep(1.5)
 
     def _clipboard_watcher_loop(self):
         """복사(Ctrl+C)한 텍스트가 있을 때 자동으로 오탈자 검사 연동"""
@@ -86,13 +113,11 @@ class AgenticLinterApp:
             if not self.perception.is_active:
                 continue
             try:
-                if self.ui.root:
-                    clip = self.ui.root.clipboard_get()
-                    if clip and clip != self.last_clipboard_text and len(clip.strip()) >= config.MIN_TEXT_LENGTH:
-                        self.last_clipboard_text = clip
-                        # 클립보드 텍스트 검사
-                        print(f"\n[클립보드 감지] \"{clip.strip()[:35]}...\"")
-                        self.on_text_detected(clip.strip())
+                clip = self.root.clipboard_get()
+                if clip and clip != self.last_clipboard_text and len(clip.strip()) >= config.MIN_TEXT_LENGTH:
+                    self.last_clipboard_text = clip
+                    print(f"\n[클립보드 감지] \"{clip.strip()[:35]}...\"")
+                    self.on_text_detected(clip.strip())
             except Exception:
                 pass
 
@@ -104,12 +129,17 @@ class AgenticLinterApp:
                 result = self.orchestrator.process_text(text)
                 if result and result.get("has_error", False):
                     errors = result.get('errors', [])
+                    corrected = result.get('corrected', text)
                     print(f"  👉 [오탈자 감지! {len(errors)}건]")
                     for err in errors:
-                        print(f"     • {err.get('wrong')} ➔ {err.get('fixed')} ({err.get('reason')})")
-                    print(f"     교정문: {result.get('corrected')}")
+                        w = err.get('wrong', '')
+                        f = err.get('fixed', '')
+                        print(f"     • {w} ➔ {f} ({err.get('reason')})")
+                        # 대시보드 히스토리 테이블에 추가
+                        self.dashboard.add_history_entry(w, f, corrected)
+
                     # 우측 하단 플로팅 린터 팝업 카드 표시
-                    self.ui.show_linter_card(result)
+                    self.overlay_ui.show_linter_card(result)
                 else:
                     print("  ✔ [검사 통과] 맞춤법 오류 없음")
             except Exception as e:
@@ -118,20 +148,28 @@ class AgenticLinterApp:
         threading.Thread(target=_process, daemon=True).start()
 
     def on_status_toggled(self, is_active: bool):
-        """프로그램 ON / OFF 토글 시 토스트 알림"""
+        """단축키(Ctrl+Shift+S)로 ON/OFF 토글 시 대시보드 및 토스트 동기화"""
         status_msg = "실시간 맞춤법 감지 활성화" if is_active else "실시간 맞춤법 감지 일시정지"
         print(f"\n[상태 변경] {status_msg}")
-        self.ui.show_toast(status_msg, is_active=is_active)
+        self.dashboard.update_active_status(is_active)
+        self.overlay_ui.show_toast(status_msg, is_active=is_active)
+
+    def set_active_from_gui(self, is_active: bool):
+        """대시보드 버튼 클릭으로 활성화 토글 시 키보드 매니저 동기화"""
+        self.perception.set_active(is_active)
+
+    def test_inspect_text(self, text: str) -> Dict[str, Any]:
+        """대시보드 Playground 즉석 검사 요청 처리"""
+        return self.orchestrator.process_text(text)
 
     def inspect_clipboard(self):
         """Ctrl + Alt + C: 현재 클립보드 텍스트 강제 검사"""
         def _inspect():
             try:
-                if self.ui.root:
-                    clip_text = self.ui.root.clipboard_get()
-                    if clip_text and clip_text.strip():
-                        print(f"\n[수동 검사 요청] {clip_text[:40]}...")
-                        self.on_text_detected(clip_text.strip())
+                clip_text = self.root.clipboard_get()
+                if clip_text and clip_text.strip():
+                    print(f"\n[수동 검사 요청] {clip_text[:40]}...")
+                    self.on_text_detected(clip_text.strip())
             except Exception as e:
                 print(f"[클립보드 읽기 실패] {e}")
 
@@ -140,20 +178,19 @@ class AgenticLinterApp:
     def apply_correction(self, corrected_text: str):
         """교정안 클립보드 복사"""
         try:
-            if self.ui.root:
-                self.ui.root.clipboard_clear()
-                self.ui.root.clipboard_append(corrected_text)
-                self.last_clipboard_text = corrected_text
-                self.ui.root.update()
-                self.ui.show_toast("교정안이 복사되었습니다! Ctrl+V로 붙여넣으세요.", is_active=True)
-                print(f"[적용 완료] 클립보드 복사됨: {corrected_text}")
+            self.root.clipboard_clear()
+            self.root.clipboard_append(corrected_text)
+            self.last_clipboard_text = corrected_text
+            self.root.update()
+            self.overlay_ui.show_toast("교정안이 복사되었습니다! Ctrl+V로 붙여넣으세요.", is_active=True)
+            print(f"[적용 완료] 클립보드 복사됨: {corrected_text}")
         except Exception as e:
             print(f"[클립보드 복사 실패] {e}")
 
     def add_to_user_vocab(self, word: str):
         """사용자 사전에 고유명사/전문용어 등록"""
         self.memory.add_user_word(word)
-        self.ui.show_toast(f"'{word}' 사전 등록 완료! (앞으로 경고 제외)", is_active=True)
+        self.overlay_ui.show_toast(f"'{word}' 사전 등록 완료! (앞으로 경고 제외)", is_active=True)
         print(f"[사전 등록] 사용자 단어 추가: {word}")
 
 if __name__ == "__main__":

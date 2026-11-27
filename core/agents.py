@@ -22,10 +22,7 @@ class WatcherAgent:
         cleaned = TextPreprocessor.normalize_whitespace(raw_buffer)
         if len(cleaned) < self.min_len:
             return None
-        sentences = TextPreprocessor.split_sentences(cleaned)
-        # 가장 최근에 작성 중이거나 완성된 마지막 문장 대상 검사
-        target_sentence = sentences[-1] if sentences else cleaned
-        return target_sentence if len(target_sentence) >= self.min_len else None
+        return cleaned
 
 
 class ProofreaderAgent:

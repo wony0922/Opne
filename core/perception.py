@@ -63,10 +63,8 @@ class KeyboardPerceptionManager:
                     self.buffer += " "
                 self._reset_debounce_timer()
             elif key == keyboard.Key.enter:
-                with self.lock:
-                    self.buffer += "\n"
-                # Enter 시 즉시 검사
-                self._trigger_check()
+                # Enter 시 현재 줄 검사 실행 후 버퍼 초기화
+                self._trigger_check(clear_after=True)
             elif key == keyboard.Key.backspace:
                 with self.lock:
                     if self.buffer:
@@ -79,13 +77,19 @@ class KeyboardPerceptionManager:
         if self.debounce_timer and self.debounce_timer.is_alive():
             self.debounce_timer.cancel()
 
-        self.debounce_timer = threading.Timer(config.DEBOUNCE_SECONDS, self._trigger_check)
+        self.debounce_timer = threading.Timer(config.DEBOUNCE_SECONDS, lambda: self._trigger_check(clear_after=False))
         self.debounce_timer.daemon = True
         self.debounce_timer.start()
 
-    def _trigger_check(self):
+    def _trigger_check(self, clear_after: bool = False):
         with self.lock:
             raw_text = self.buffer.strip()
+            if clear_after:
+                self.buffer = ""
+            elif len(self.buffer) > 120:
+                # 버퍼가 너무 길어지면 최근 마지막 줄/문맥만 남김
+                lines = self.buffer.split("\n")
+                self.buffer = lines[-1] if lines else ""
 
         if not raw_text or len(raw_text) < config.MIN_TEXT_LENGTH:
             return
