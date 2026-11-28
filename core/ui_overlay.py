@@ -3,6 +3,8 @@
 - 코드 에디터(VS Code / Cursor) 스타일의 플로팅 린터 툴팁
 - 다크 테마, 반투명 오버레이
 - 오타 하이라이트 및 수정 사유, 교정안 즉시 적용
+- HWP 스타일 빨간 밑줄 오류 표시
+- Esc 무시 시 같은 문장 내 동일 오류 재표시 방지
 """
 
 import tkinter as tk
@@ -24,6 +26,10 @@ class FloatingLinterUI:
         self.popup_ignored: bool = False
         # 마지막 오류 목록 (변경 감지용)
         self.last_error_keys: Optional[list] = None
+        # 같은 문장 내에서 무시된 오류 단어 집합
+        self.ignored_errors: set = set()
+        # 현재 문장(원문) 추적, 문장이 바뀔 때 무시 목록 초기화
+        self.last_sentence: str = ""
 
     def init_ui(self):
         """메인 Tkinter 루프 초기화 (메인 스레드에서 실행)"""
@@ -73,10 +79,48 @@ class FloatingLinterUI:
 
     def show_linter_card(self, result: Dict[str, Any]):
         """오타 및 교정 안내 카드 팝업 (VS Code Linter UI 스타일)"""
-        if not self.root or not result.get("has_error", False):
+        # ── 기본 검증: has_error 가 False 이거나 errors 가 비어있으면 팝업 안 띄움 ──
+        if not self.root:
+            return
+        if not result.get("has_error", False):
+            return
+        errors = result.get("errors", [])
+        if not errors:
             return
 
-        self.current_result = result
+        # ── 문장 변경 감지 → 무시 목록 초기화 ──
+        sentence = result.get("original", "")
+        if sentence != self.last_sentence:
+            self.last_sentence = sentence
+            self.ignored_errors.clear()
+            self.popup_ignored = False
+            self.last_error_keys = None
+
+        # ── 같은 문장 내에서 Esc 로 무시된 오류 필터링 및 빈 오류(유령 오류) 제거 ──
+        filtered_errors = []
+        for e in errors:
+            wrong = e.get("wrong", "").strip()
+            fixed = e.get("fixed", e.get("correct", "")).strip()
+            # 빈 단어이거나 변한 게 없는 유령 오류는 팝업 대상에서 제외
+            if not wrong or not fixed or wrong == fixed:
+                continue
+            if wrong in self.ignored_errors:
+                continue
+            filtered_errors.append(e)
+
+        if not filtered_errors:
+            return  # 유효한 오류가 없거나 모두 무시됨
+
+        # 새로운 오류인지 확인 (같은 오류 반복 팝업 방지)
+        new_error_keys = sorted([e.get("wrong", "") for e in filtered_errors])
+        if self.popup_ignored and self.last_error_keys == new_error_keys:
+            return
+        self.last_error_keys = new_error_keys
+
+        # 필터링된 결과로 교체
+        display_result = dict(result)
+        display_result["errors"] = filtered_errors
+        self.current_result = display_result
 
         def _render_card():
             if self.window and self.window.winfo_exists():
@@ -115,9 +159,9 @@ class FloatingLinterUI:
             close_btn.pack(side="right")
             close_btn.bind("<Button-1>", lambda e: self.close_card())
 
-            # 오류 항목 목록 리스트
-            errors = result.get("errors", [])
-            for err in errors[:3]:  # 최대 3개 항목 표시
+            # ── 오류 항목 목록 (최대 5개) ──
+            errs = display_result.get("errors", [])
+            for err in errs[:5]:
                 item_frame = tk.Frame(main_frame, bg=bg_card, padx=10, pady=8, highlightbackground="#334155", highlightthickness=1)
                 item_frame.pack(fill="x", pady=4)
 
@@ -130,29 +174,57 @@ class FloatingLinterUI:
                 lbl_arrow = tk.Label(line1, text=" ➔ ", font=("Malgun Gothic", 10), fg=text_gray, bg=bg_card)
                 lbl_arrow.pack(side="left")
 
-                lbl_fixed = tk.Label(line1, text=err.get('fixed', ''), font=("Malgun Gothic", 10, "bold"), fg=text_green, bg=bg_card)
+                lbl_fixed = tk.Label(line1, text=err.get('fixed', err.get('correct', '')), font=("Malgun Gothic", 10, "bold"), fg=text_green, bg=bg_card)
                 lbl_fixed.pack(side="left")
 
                 # 사유
-                if err.get("reason"):
+                reason = err.get("reason", err.get("msg", ""))
+                if reason:
                     lbl_reason = tk.Label(
-                        item_frame, text=f"  사유: {err['reason']}", font=("Malgun Gothic", 8), fg=text_gray, bg=bg_card, wraplength=380, justify="left"
+                        item_frame, text=f"  사유: {reason}", font=("Malgun Gothic", 8), fg=text_gray, bg=bg_card, wraplength=380, justify="left"
                     )
                     lbl_reason.pack(anchor="w", pady=(2, 0))
 
-            # 교정된 전체 문장 미리보기
+            # ── 교정된 전체 문장 미리보기 (HWP 스타일 빨간 밑줄) ──
             preview_frame = tk.Frame(main_frame, bg=bg_main, pady=6)
             preview_frame.pack(fill="x")
-            lbl_preview_title = tk.Label(preview_frame, text="전체 교정안:", font=("Malgun Gothic", 8, "bold"), fg=text_gray, bg=bg_main)
+            lbl_preview_title = tk.Label(preview_frame, text="교정된 전체 문장:", font=("Malgun Gothic", 8, "bold"), fg=text_gray, bg=bg_main)
             lbl_preview_title.pack(anchor="w")
 
-            corrected_text = result.get("corrected", "")
-            lbl_corrected = tk.Label(
-                preview_frame, text=f'"{corrected_text}"', font=("Malgun Gothic", 9), fg=text_white, bg=bg_main, wraplength=380, justify="left"
-            )
-            lbl_corrected.pack(anchor="w", padx=4)
+            # 원문을 Text 위젯에 넣고, 오류 단어에 빨간 밑줄 태그 적용
+            original_text = display_result.get("original", "")
+            txt_widget = tk.Text(preview_frame, height=2, wrap="word", font=("Malgun Gothic", 10),
+                                 bg="#1a1a2e", fg=text_white, relief="flat", borderwidth=0,
+                                 insertbackground=text_white, padx=6, pady=4)
+            txt_widget.pack(fill="x", padx=4, pady=(4, 0))
+            txt_widget.insert("1.0", original_text)
 
-            # 하단 액션 버튼 바
+            # 빨간 밑줄 태그 (HWP 스타일)
+            txt_widget.tag_configure("spell_error", foreground="#ff6b6b", underline=True)
+            for err in errs:
+                wrong = err.get("wrong", "")
+                if not wrong:
+                    continue
+                search_start = "1.0"
+                while True:
+                    idx = txt_widget.search(wrong, search_start, nocase=False, stopindex="end")
+                    if not idx:
+                        break
+                    end_idx = f"{idx}+{len(wrong)}c"
+                    txt_widget.tag_add("spell_error", idx, end_idx)
+                    search_start = end_idx
+
+            txt_widget.configure(state="disabled")
+
+            # 교정안 미리보기 (밑에 작게)
+            corrected_text = display_result.get("corrected", "")
+            if corrected_text and corrected_text != original_text:
+                lbl_corrected = tk.Label(
+                    preview_frame, text=f'→ "{corrected_text}"', font=("Malgun Gothic", 9), fg=text_green, bg=bg_main, wraplength=380, justify="left"
+                )
+                lbl_corrected.pack(anchor="w", padx=4, pady=(4, 0))
+
+            # ── 하단 액션 버튼 바 ──
             btn_frame = tk.Frame(main_frame, bg=bg_main, pady=4)
             btn_frame.pack(fill="x", pady=(8, 0))
 
@@ -164,7 +236,7 @@ class FloatingLinterUI:
             apply_btn.pack(side="left", padx=(0, 6))
 
             # 첫 번째 오류 단어 사전에 추가 버튼
-            first_wrong = errors[0].get("wrong") if errors else None
+            first_wrong = errs[0].get("wrong") if errs else None
             if first_wrong:
                 vocab_btn = tk.Button(
                     btn_frame, text=f"➕ '{first_wrong}' 사전등록 (A)", font=("Malgun Gothic", 8),
@@ -197,9 +269,8 @@ class FloatingLinterUI:
             self.window.geometry(f"{w}x{h}+{screen_w - w - 24}+{screen_h - h - 70}")
             self.window.lift()
             self.window.attributes("-topmost", True)
-            
+
             # Windows API를 이용하여 창이 마우스/키보드 포커스를 가로채지 않도록 설정 (WS_EX_NOACTIVATE)
-            # 사용자가 타이핑 중인 메모장, 웹브라우저, 카톡 등의 포커스가 그대로 유지됨
             try:
                 import ctypes
                 hwnd = self.window.winfo_id()
@@ -214,7 +285,14 @@ class FloatingLinterUI:
         self.root.after(0, _render_card)
 
     def close_card(self):
+        """팝업 닫기 + 현재 오류를 무시 목록에 추가"""
         def _do_close():
+            # 현재 표시된 오류들을 무시 목록에 추가
+            if self.current_result:
+                for err in self.current_result.get("errors", []):
+                    wrong = err.get("wrong", "")
+                    if wrong:
+                        self.ignored_errors.add(wrong)
             if self.window and self.window.winfo_exists():
                 self.window.destroy()
             self.popup_ignored = True
@@ -228,6 +306,10 @@ class FloatingLinterUI:
         if self.current_result:
             corrected = self.current_result.get("corrected", "")
             self.on_apply(corrected)
+            # 적용 후에는 무시 목록 초기화 (새로운 교정 흐름)
+            self.ignored_errors.clear()
+            self.popup_ignored = False
+            self.last_error_keys = None
             self.close_card()
 
     def _add_vocabulary(self, word: str):

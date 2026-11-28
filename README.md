@@ -39,6 +39,31 @@
 
 ## ⌨️ 단축키 안내
 
+[!NOTE] **Hybrid Naver‑Gemini 워크플로우**
+
+다음은 로컬 Naver 맞춤법 검사와 Gemini LLM을 결합한 2단계 교정 흐름을 시각화한 다이어그램입니다.
+
+```mermaid
+flowchart TD
+    A[사용자 입력 텍스트] --> B{Naver Speller 사용?}
+    B -->|예| C[passportKey 자동 추출]
+    C --> D[Naver SpellerProxy 호출]
+    D --> E{교정 성공?}
+    E -->|예| F[수정된 텍스트 반환]
+    E -->|아니오| G[Gemini LLM fallback]
+    G --> F
+    B -->|아니오| G
+    F --> H[결과 출력 및 UI에 표시]
+```
+
+- **Naver Speller**: `passportKey` 를 실시간으로 추출해 로컬에서 빠르게 교정합니다.
+- **Gemini fallback**: Naver 키가 만료되었거나 오류가 발생하면 Gemini LLM(1.5‑flash) 로 교정합니다.
+- `use_naver_first` 플래그로 이 흐름을 켜고 끌 수 있습니다.
+
+---
+
+## ⌨️ 단축키 안내
+
 | 단축키 | 기능 설명 |
 | :--- | :--- |
 | **`Ctrl + Shift + S`** | **실시간 감지 ON / OFF 토글** (작업표시줄 우측 하단에 상태 토스트 표시) |
