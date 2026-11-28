@@ -1,7 +1,7 @@
 """
 [07, 08, 10강: AI 에이전트 시스템 설계 & Multi-Agent Collaboration]
 - Watcher Agent: 입력 텍스트 감시 및 문장 완성도 판단 (Perception)
-- Proofreader Agent: RAG + LLM + Tool Calling 기반 교정안 추론 (Reasoning)
+- Proofreader Agent: RAG + LLM + Transformer(KoGrammar) + 지능형 규칙 앙상블 교정 추론 (Reasoning)
 - Validator Agent: 의미 보존 유사도 및 사용자 규칙 검증 (Validation & Guardrail)
 - MultiAgentOrchestrator: 전체 에이전트 협업 파이프라인 제어
 """
@@ -12,10 +12,11 @@ from core.embedding import SemanticValidator
 from core.llm_client import LLMClient
 from core.memory import SpellingRulesRAG, LongTermMemory
 from core.tools import ToolRegistry
+from core.korean_rules import KoreanRuleEngine
 
 class WatcherAgent:
     """[입력 감시 에이전트] 텍스트 스트림에서 유효한 문장을 선별"""
-    def __init__(self, min_len: int = 4):
+    def __init__(self, min_len: int = 2):
         self.min_len = min_len
 
     def evaluate(self, raw_buffer: str) -> Optional[str]:
@@ -26,7 +27,7 @@ class WatcherAgent:
 
 
 class ProofreaderAgent:
-    """[교정관 에이전트] RAG 규정 검색과 LLM을 융합하여 교정안 도출"""
+    """[교정관 에이전트] 지능형 규칙 + RAG 규정 검색 + KoGrammar 트랜스포머 딥러닝 앙상블 추론"""
     def __init__(self, llm_client: LLMClient, rag: SpellingRulesRAG, memory: LongTermMemory, tools: ToolRegistry):
         self.llm = llm_client
         self.rag = rag
@@ -34,21 +35,46 @@ class ProofreaderAgent:
         self.tools = tools
 
     def proofread(self, sentence: str) -> Dict[str, Any]:
-        # 1. RAG: 관련 맞춤법 규정 검색
-        relevant_rules = self.rag.retrieve_relevant_rules(sentence)
+        # 1단계: 내장 지능형 규칙 엔진 선제 검사 (정밀한 고빈도 맞춤법, 어미, 자모 오류 즉각 검출)
+        rule_result = KoreanRuleEngine.proofread(sentence)
+        current_text = rule_result.get("corrected", sentence)
+        collected_errors = list(rule_result.get("errors", []))
+
+        # 2단계: RAG 규정 검색
+        relevant_rules = self.rag.retrieve_relevant_rules(current_text)
         rag_context = "\n".join([f"- [{r.get('wrong')} -> {r.get('correct')}]: {r.get('rule')}" for r in relevant_rules])
 
-        # 2. Memory: 사용자 사전 목록 확보
+        # 3단계: Memory 사용자 사전 목록 확보
         user_vocab = self.memory.data.get("user_vocabulary", [])
 
-        # 3. LLM 추론
-        result = self.llm.proofread(sentence, rag_context=rag_context, user_vocab=user_vocab)
-        return result
+        # 4단계: Transformer (KoGrammar) / LLM 딥러닝 추론
+        llm_result = self.llm.proofread(current_text, rag_context=rag_context, user_vocab=user_vocab)
+
+        if llm_result and llm_result.get("has_error", False):
+            # 딥러닝 교정안과 규칙 교정안 결합
+            llm_errors = llm_result.get("errors", [])
+            seen_wrongs = {e["wrong"] for e in collected_errors}
+            for err in llm_errors:
+                if err["wrong"] not in seen_wrongs:
+                    collected_errors.append(err)
+                    seen_wrongs.add(err["wrong"])
+            final_corrected = llm_result.get("corrected", current_text)
+        else:
+            final_corrected = current_text
+
+        has_error = len(collected_errors) > 0 and final_corrected != sentence
+
+        return {
+            "has_error": has_error,
+            "original": sentence,
+            "corrected": final_corrected,
+            "errors": collected_errors
+        }
 
 
 class ValidatorAgent:
     """[검증관 에이전트] 교정 결과가 원문 의미를 훼손하지 않는지 임베딩 유사도 검증"""
-    def __init__(self, memory: LongTermMemory, similarity_threshold: float = 0.65):
+    def __init__(self, memory: LongTermMemory, similarity_threshold: float = 0.50):
         self.memory = memory
         self.similarity_threshold = similarity_threshold
 
@@ -106,7 +132,7 @@ class MultiAgentOrchestrator:
         if not target:
             return None
 
-        # 2. Proofreader 교정
+        # 2. Proofreader 교정 (앙상블: 규칙 + RAG + Transformer)
         draft = self.proofreader.proofread(target)
 
         # 3. Validator 검증

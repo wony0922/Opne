@@ -30,16 +30,17 @@ REQUIRED_PACKAGES = {
     "transformers": "transformers>=4.30.0"
 }
 
-MODEL_NAME = "heewon/kobart-spell-checker"
+MODEL_NAME = "theSOL1/kogrammar-distil"
+MODEL_CANDIDATES = ["theSOL1/kogrammar-distil", "theSOL1/kogrammar-base"]
 _HF_CACHE_DIR = Path.home() / ".cache" / "huggingface" / "hub"
 
-def _model_cache_path() -> Path:
-    folder = "models--" + MODEL_NAME.replace("/", "--")
+def _model_cache_path(model_name: str) -> Path:
+    folder = "models--" + model_name.replace("/", "--")
     return _HF_CACHE_DIR / folder
 
-def _delete_model_cache():
+def _delete_model_cache(model_name: str):
     """손상된 모델 캐시를 삭제한다."""
-    cache_path = _model_cache_path()
+    cache_path = _model_cache_path(model_name)
     if cache_path.exists():
         print(f"[*] 손상된 캐시 폴더 삭제 중: {cache_path}")
         shutil.rmtree(cache_path, ignore_errors=True)
@@ -79,41 +80,42 @@ def check_and_install_dependencies():
     else:
         print("[*] 모든 필수 의존성 패키지가 정상적으로 준비되어 있습니다.")
 
-def _try_load_model():
-    """모델을 한 번 로드 시도. 성공이면 True, 실패이면 오류 메시지 반환."""
+def _try_load_model(model_name: str):
+    """모델을 한 번 로드 시도."""
     from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-    model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_NAME)
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
     _ = model.eval()
     return True
 
 def ensure_model_downloaded():
     """트랜스포머 모델 가중치가 완전히 다운로드되어 있는지 검사.
-    오류 발생 시 캐시 삭제 후 최대 2회 재다운로드 시도."""
-    print(f"\n[2/3] AI 트랜스포머 모델({MODEL_NAME}) 가중치 검사 중...")
-    print("    (최초 1회만 약 495MB를 다운로드하며, 이후에는 캐시에서 즉시 로드됩니다)")
+    오류 발생 시 캐시 삭제 후 최대 2회 재다운로드 시도.
+    모든 재시도 실패 시 다음 후보 모델(kogrammar-base)로 전환."""
+    print(f"\n[2/3] AI 트랜스포머 모델 가중치 검사 중...")
+    print("    (최초 1회만 약 200~500MB를 다운로드하며, 이후에는 캐시에서 즉시 로드됩니다)")
 
     MAX_RETRY = 2
-    for attempt in range(1, MAX_RETRY + 2):
-        try:
-            if attempt > 1:
-                print(f"\n[*] 재시도 {attempt - 1}/{MAX_RETRY}회 — 손상된 캐시를 삭제하고 재다운로드합니다...")
-                _delete_model_cache()
-            else:
-                print(f"[*] 모델 가중치 파일 확인 및 로딩 시작...")
+    for candidate in MODEL_CANDIDATES:
+        for attempt in range(1, MAX_RETRY + 2):
+            try:
+                if attempt > 1:
+                    print(f"\n[*] 재시도 {attempt-1}/{MAX_RETRY}회 ({candidate}) — 손상된 캐시를 삭제하고 재다운로드합니다...")
+                    _delete_model_cache(candidate)
+                else:
+                    print(f"[*] 모델 ({candidate}) 가중치 확인 및 로딩 시작...")
 
-            _try_load_model()
-            print("[*] ✅ KoBART 맞춤법 AI 모델(신경망 두뇌) 준비 완료!")
-            return True
+                _try_load_model(candidate)
+                print(f"[*] ✅ {candidate} 준비 완료!")
+                return True
 
-        except Exception as e:
-            err_msg = str(e)
-            print(f"\n[주의] AI 모델 로드/다운로드 오류 (시도 {attempt}): {err_msg}")
-            if attempt > MAX_RETRY:
-                print("      -> 재시도 한도 초과.")
-                print("      -> 안전을 위해 내장 지능형 규칙/RAG 엔진으로 백업 구동됩니다.")
-                return False
+            except Exception as e:
+                err_msg = str(e)
+                print(f"\n[주의] AI 모델 로드/다운로드 오류 ({candidate}, 시도 {attempt}): {err_msg}")
+                if attempt > MAX_RETRY:
+                    print(f"      -> {candidate} 재시도 한도 초과. 다음 후보로 전환합니다.")
 
+    print("      -> 모든 후보 모델 실패. 내장 지능형 규칙/RAG 엔진으로 백업 구동됩니다.")
     return False
 
 def ensure_env_file():

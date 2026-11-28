@@ -16,9 +16,11 @@ from core.hangul import HangulAutomata
 
 class KeyboardPerceptionManager:
     """백그라운드 키보드 감시 및 단축키 제어 관리자"""
-    def __init__(self, on_text_ready: Callable[[str], None], on_toggle_status: Callable[[bool], None]):
+    def __init__(self, on_text_ready: Callable[[str], None], on_toggle_status: Callable[[bool], None], on_escape_pressed: Optional[Callable[[], None]] = None, on_tab_pressed: Optional[Callable[[], None]] = None):
         self.on_text_ready = on_text_ready
         self.on_toggle_status = on_toggle_status
+        self.on_escape_pressed = on_escape_pressed
+        self.on_tab_pressed = on_tab_pressed
         self.is_active = True  # 프로그램 활성화 여부
         
         self.buffer = ""
@@ -69,6 +71,14 @@ class KeyboardPerceptionManager:
                 with self.lock:
                     if self.buffer:
                         self.buffer = self.buffer[:-1]
+            elif key == keyboard.Key.esc:
+                # 사용자가 어떤 창에 있든 Esc를 누르면 플로팅 린터 팝업 즉시 닫기
+                if self.on_escape_pressed:
+                    self.on_escape_pressed()
+            elif key == keyboard.Key.tab:
+                # 린터 팝업이 떠 있는 상태에서 Tab을 누르면 직전 타이핑 문장을 교정안으로 자동 교체
+                if self.on_tab_pressed:
+                    self.on_tab_pressed()
         except Exception:
             pass
 
@@ -94,11 +104,8 @@ class KeyboardPerceptionManager:
         if not raw_text or len(raw_text) < config.MIN_TEXT_LENGTH:
             return
 
-        # 1. 영타 -> 한글 오토마타 변환 (두벌식 합성)
-        hangul_text = HangulAutomata.assemble(raw_text) if any(ord(ch) > 127 for ch in raw_text) else ''
-        
-        # 유효한 한글 또는 문자열이면 전달
-        target_text = hangul_text if hangul_text else raw_text
+        # 1. 영타 -> 한글 오토마타 지능형 변환 (순수 영어는 보존, 영타 한글은 자동 복원)
+        target_text = HangulAutomata.convert_if_hangul_keystroke(raw_text)
         self.on_text_ready(target_text)
 
     def clear_buffer(self):

@@ -58,7 +58,9 @@ class AgenticLinterApp:
         # 6. Perception 키보드 매니저 초기화
         self.perception = KeyboardPerceptionManager(
             on_text_ready=self.on_text_detected,
-            on_toggle_status=self.on_status_toggled
+            on_toggle_status=self.on_status_toggled,
+            on_escape_pressed=self.overlay_ui.close_card,
+            on_tab_pressed=self.handle_tab_auto_replace
         )
 
         # 글로벌 핫키 리스너
@@ -165,6 +167,52 @@ class AgenticLinterApp:
     def test_inspect_text(self, text: str) -> Dict[str, Any]:
         """대시보드 Playground 즉석 검사 요청 처리"""
         return self.orchestrator.process_text(text)
+
+    def handle_tab_auto_replace(self):
+        """팝업이 떠 있을 때 Tab 키를 누르면 기존에 잘못 작성된 문장을 지우고 교정안으로 자동 치환"""
+        if not self.overlay_ui.window or not self.overlay_ui.window.winfo_exists():
+            return
+        
+        result = self.overlay_ui.current_result
+        if not result:
+            return
+
+        original = result.get("original", "").strip()
+        corrected = result.get("corrected", "").strip()
+        if not corrected or original == corrected:
+            return
+
+        def _do_replace():
+            try:
+                # 1. 팝업 닫기
+                self.overlay_ui.close_card()
+
+                # 2. 클립보드에 교정안 복사
+                self.root.clipboard_clear()
+                self.root.clipboard_append(corrected)
+                self.last_clipboard_text = corrected
+                self.root.update()
+
+                # 3. 방금 타이핑한 원래 글자 수만큼 Backspace 입력하여 삭제
+                # 한글/공백 길이 고려 (원문 길이만큼 지우고 붙여넣기)
+                kb_controller = keyboard.Controller()
+                time.sleep(0.05)
+                del_count = len(original)
+                for _ in range(del_count):
+                    kb_controller.tap(keyboard.Key.backspace)
+                    time.sleep(0.005)
+
+                time.sleep(0.05)
+                # 4. Ctrl + V 로 교정안 즉시 자동 입력
+                with kb_controller.pressed(keyboard.Key.ctrl):
+                    kb_controller.tap('v')
+
+                print(f"[자동 치환 완료] \"{original}\" ➔ \"{corrected}\"")
+                self.overlay_ui.show_toast("교정안으로 자동 교체되었습니다!", is_active=True)
+            except Exception as e:
+                print(f"[자동 치환 오류] {e}")
+
+        threading.Thread(target=_do_replace, daemon=True).start()
 
     def inspect_clipboard(self):
         """Ctrl + Alt + C: 현재 클립보드 텍스트 강제 검사"""

@@ -45,7 +45,7 @@ class SemanticValidator:
         return float(dot_product)
 
     @classmethod
-    def verify_semantic_preservation(cls, original: str, corrected: str, threshold: float = 0.55) -> Tuple[bool, float]:
+    def verify_semantic_preservation(cls, original: str, corrected: str, threshold: float = 0.50) -> Tuple[bool, float]:
         """
         맞춤법 교정문이 원문의 핵심 의미를 보존하는지 검증
         (환각이나 엉뚱한 문장 생성 방지)
@@ -53,8 +53,12 @@ class SemanticValidator:
         if not original or not corrected:
             return False, 0.0
         
-        vec_orig = cls.text_to_char_ngram_vector(original, n=3)
-        vec_corr = cls.text_to_char_ngram_vector(corrected, n=3)
+        # 짧은 단어나 어절(자모 12자 미만)은 2-gram, 긴 문장은 3-gram 적용
+        orig_jamo = cls.text_to_jamo_string(original)
+        n = 2 if len(orig_jamo) < 12 else 3
+
+        vec_orig = cls.text_to_char_ngram_vector(original, n=n)
+        vec_corr = cls.text_to_char_ngram_vector(corrected, n=n)
         sim = cls.cosine_similarity(vec_orig, vec_corr)
         is_valid = sim >= threshold
         return is_valid, sim

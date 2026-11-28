@@ -197,16 +197,32 @@ class FloatingLinterUI:
             self.window.geometry(f"{w}x{h}+{screen_w - w - 24}+{screen_h - h - 70}")
             self.window.lift()
             self.window.attributes("-topmost", True)
-            # overrideredirect 창은 포커스가 없어 Esc 바인딩이 동작하지 않음 → 강제로 포커스 획득
-            self.window.focus_force()
+            
+            # Windows API를 이용하여 창이 마우스/키보드 포커스를 가로채지 않도록 설정 (WS_EX_NOACTIVATE)
+            # 사용자가 타이핑 중인 메모장, 웹브라우저, 카톡 등의 포커스가 그대로 유지됨
+            try:
+                import ctypes
+                hwnd = self.window.winfo_id()
+                GWL_EXSTYLE = -20
+                WS_EX_NOACTIVATE = 0x08000000
+                WS_EX_TOPMOST = 0x00000008
+                ex_style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_NOACTIVATE | WS_EX_TOPMOST)
+            except Exception:
+                pass
 
         self.root.after(0, _render_card)
 
     def close_card(self):
-        if self.window and self.window.winfo_exists():
-            self.window.destroy()
-        # Mark that user manually ignored the popup
-        self.popup_ignored = True
+        def _do_close():
+            if self.window and self.window.winfo_exists():
+                self.window.destroy()
+            self.popup_ignored = True
+
+        if self.root:
+            self.root.after(0, _do_close)
+        else:
+            _do_close()
 
     def _apply_correction(self):
         if self.current_result:

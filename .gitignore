@@ -1,0 +1,16 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment variables & Secrets (중요: API 키 유출 방지)
+.env
+
+# Virtual Environment
+venv/
+env/
+.venv/
+
+# VS Code
+.vscode/*
+!.vscode/settings.json

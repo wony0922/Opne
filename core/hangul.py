@@ -96,3 +96,37 @@ class HangulAutomata:
                 i += 1
 
         return "".join(result)
+
+    @classmethod
+    def convert_if_hangul_keystroke(cls, raw_text: str) -> str:
+        """
+        문장 내 각 어절/단어를 정밀 분석하여:
+        - 순수 영단어(tab, workflow, git, commit 등)는 영어 그대로 보존!
+        - 한글을 영타로 잘못 친 것(wjgmlskfk, dkssyghktpdy 등)만 한글로 변환.
+        """
+        import re
+        tokens = re.split(r'(\s+|[^\w\s])', raw_text)
+        out = []
+        for tok in tokens:
+            if not tok or tok.isspace() or not tok.isalnum():
+                out.append(tok)
+                continue
+
+            # 순수 영문 알파벳 토큰인 경우
+            if tok.isascii() and any(c.isalpha() for c in tok):
+                assembled = cls.assemble(tok)
+                syllables = [c for c in assembled if 0xAC00 <= ord(c) <= 0xD7A3]
+                isolated = [c for c in assembled if 0x3131 <= ord(c) <= 0x318E]
+                total = len(syllables) + len(isolated)
+
+                # 한글 영타의 명확한 조건:
+                # 1. 3글자 이하(tab, git 등)이거나 불완전 자모(ㅅ, ㅠ 등)가 남으면 무조건 영어 유지!
+                # 2. 완성된 음절이 2개 이상이고 불완전 자모가 없을 때만 한글 영타로 확정 (예: wjgmlskfk -> 저희나라)
+                if total >= 2 and len(syllables) >= 2 and len(isolated) == 0:
+                    out.append(assembled)
+                else:
+                    out.append(tok)
+            else:
+                out.append(tok)
+
+        return "".join(out)
