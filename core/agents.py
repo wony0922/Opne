@@ -1,7 +1,7 @@
 """
 [07, 08, 10강: AI 에이전트 시스템 설계 & Multi-Agent Collaboration]
 - Watcher Agent: 입력 텍스트 감시 및 문장 완성도 판단 (Perception)
-- Proofreader Agent: Naver Speller + RAG + LLM + Transformer(KoGrammar) + 지능형 규칙 앙상블 교정 추론 (Reasoning)
+- Proofreader Agent: Bareun(바른) 맞춤법 API + RAG + LLM + Transformer(KoGrammar) + 지능형 규칙 앙상블 교정 추론 (Reasoning)
 - Validator Agent: 의미 보존 유사도 및 사용자 규칙 검증 (Validation & Guardrail)
 - MultiAgentOrchestrator: 전체 에이전트 협업 파이프라인 제어
 """
@@ -11,9 +11,10 @@ from core.preprocessor import TextPreprocessor
 from core.embedding import SemanticValidator
 from core.llm_client import LLMClient
 from core.memory import SpellingRulesRAG, LongTermMemory
-from core.naver_speller import correct_text as naver_correct_text
+from core.bareun_speller import BareunSpeller
 from core.tools import ToolRegistry
 from core.korean_rules import KoreanRuleEngine
+import config
 
 class WatcherAgent:
     """[입력 감시 에이전트] 텍스트 스트림에서 유효한 문장을 선별"""
@@ -28,40 +29,36 @@ class WatcherAgent:
 
 
 class ProofreaderAgent:
-    """[교정관 에이전트] Naver Speller → 지능형 규칙 → RAG → Transformer/LLM 앙상블 교정"""
-    def __init__(self, llm_client: LLMClient, rag: SpellingRulesRAG, memory: LongTermMemory, tools: ToolRegistry, use_naver_first: bool = True):
+    """[교정관 에이전트] Bareun(바른) 형태소 맞춤법 → 내장 지능형 규칙 → RAG → Gemini/KoGrammar 앙상블 교정"""
+    def __init__(self, llm_client: LLMClient, rag: SpellingRulesRAG, memory: LongTermMemory, tools: ToolRegistry, use_bareun: bool = True):
         self.llm = llm_client
         self.rag = rag
         self.memory = memory
         self.tools = tools
-        self.use_naver_first = use_naver_first
+        self.use_bareun = use_bareun
+        self.bareun = BareunSpeller.get_instance(config.BAREUN_API_KEY)
 
     def proofread(self, sentence: str) -> Dict[str, Any]:
-        # ── 0단계: Naver Speller 우선 호출 (빠른 네트워크 교정) ──
-        if self.use_naver_first:
-            naver_res = naver_correct_text(sentence)
-            # Naver가 성공적으로 오류를 찾았으면 바로 반환
-            if naver_res.get("has_error") and naver_res.get("errors"):
-                return {
-                    "has_error": True,
-                    "original": sentence,
-                    "corrected": naver_res.get("corrected", sentence),
-                    "errors": naver_res.get("errors", []),
-                }
-            # Naver가 "오류 없음"이라고 판단했고, fallback이 아니면 → 오류 없음으로 반환
-            if not naver_res.get("_fallback") and not naver_res.get("has_error"):
-                return {
-                    "has_error": False,
-                    "original": sentence,
-                    "corrected": sentence,
-                    "errors": [],
-                }
-            # _fallback=True (네트워크 실패 등) → 아래 규칙엔진/LLM 으로 계속 진행
+        # 사용자가 실제로 입력한 원문 (UI 밑줄 표기 / 자동 치환 시 삭제 길이 계산에 사용되므로 절대 덮어쓰지 않음)
+        original = sentence
+        current_text = sentence
+        collected_errors = []
+
+        # ── 0단계: Bareun(바른) 상용 형태소 맞춤법 검사기 1차 선제 검사 ──
+        # 띄어쓰기, 표준어, 조사, 어미 오류를 0.1초 내외로 정밀 검출
+        if self.use_bareun and self.bareun.is_ready:
+            bareun_res = self.bareun.correct_text(original)
+            if not bareun_res.get("_fallback") and bareun_res.get("has_error"):
+                # 바른이 잡은 1차 교정 결과를 바탕으로 규칙 엔진 / LLM 문맥 보완 진행
+                current_text = bareun_res.get("corrected", original)
+                collected_errors = list(bareun_res.get("errors", []))
 
         # ── 1단계: 내장 지능형 규칙 엔진 선제 검사 ──
-        rule_result = KoreanRuleEngine.proofread(sentence)
-        current_text = rule_result.get("corrected", sentence)
-        collected_errors = list(rule_result.get("errors", []))
+        rule_result = KoreanRuleEngine.proofread(current_text)
+        current_text = rule_result.get("corrected", current_text)
+        for r_err in rule_result.get("errors", []):
+            if r_err.get("wrong") not in {e.get("wrong") for e in collected_errors}:
+                collected_errors.append(r_err)
 
         # ── 2단계: RAG 규정 검색 ──
         relevant_rules = self.rag.retrieve_relevant_rules(current_text)
@@ -70,7 +67,7 @@ class ProofreaderAgent:
         # ── 3단계: Memory 사용자 사전 목록 확보 ──
         user_vocab = self.memory.data.get("user_vocabulary", [])
 
-        # ── 4단계: Transformer (KoGrammar) / LLM 딥러닝 추론 ──
+        # ── 4단계: Transformer (KoGrammar) / LLM (Gemini) 딥러닝 추론 (문맥/어조/동음이의어 보완) ──
         llm_result = self.llm.proofread(current_text, rag_context=rag_context, user_vocab=user_vocab)
 
         if llm_result and llm_result.get("has_error", False):
@@ -85,12 +82,12 @@ class ProofreaderAgent:
         else:
             final_corrected = current_text
 
-        # 실제로 교정이 발생했는지 최종 확인
-        has_error = len(collected_errors) > 0 and final_corrected != sentence
+        # 실제로 교정이 발생했는지 최종 확인 (반드시 사용자 원문과 비교)
+        has_error = len(collected_errors) > 0 and final_corrected != original
 
         return {
             "has_error": has_error,
-            "original": sentence,
+            "original": original,
             "corrected": final_corrected,
             "errors": collected_errors if has_error else [],
         }
@@ -147,7 +144,8 @@ class MultiAgentOrchestrator:
 
         # 서브 에이전트 인스턴스화
         self.watcher = WatcherAgent()
-        self.proofreader = ProofreaderAgent(self.llm, self.rag, self.memory, self.tools)
+        self.proofreader = ProofreaderAgent(self.llm, self.rag, self.memory, self.tools,
+                                            use_bareun=config.USE_BAREUN_FIRST)
         self.validator = ValidatorAgent(self.memory)
 
     def process_text(self, raw_text: str) -> Optional[Dict[str, Any]]:
@@ -156,7 +154,7 @@ class MultiAgentOrchestrator:
         if not target:
             return None
 
-        # 2. Proofreader 교정 (앙상블: Naver + 규칙 + RAG + Transformer)
+        # 2. Proofreader 교정 (앙상블: Bareun + 규칙 + RAG + Transformer/LLM)
         draft = self.proofreader.proofread(target)
 
         # 3. Validator 검증

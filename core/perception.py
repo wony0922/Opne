@@ -30,29 +30,29 @@ class WindowsUIAccessibility:
         if not HAS_UIAUTOMATION:
             return None
 
+        # 타이머/백그라운드 스레드에서 UIAutomation 호출 시 COM 초기화 컨텍스트 필수
         try:
-            # 윈도우에서 현재 포커스된 컨트롤(입력 영역) 획득
-            ctrl = auto.GetFocusedControl()
-            if not ctrl:
-                return None
+            with auto.UIAutomationInitializerInThread():
+                ctrl = auto.GetFocusedControl()
+                if not ctrl:
+                    return None
 
-            # 1. Value Pattern 시도 (메모장, 일반 텍스트 박스, 브라우저 주소창 등)
-            val_pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
-            if val_pat and hasattr(val_pat, 'Value') and val_pat.Value:
-                return str(val_pat.Value).strip()
+                # 1. Value Pattern 시도 (메모장, 일반 텍스트 박스, 카톡 등)
+                val_pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
+                if val_pat and hasattr(val_pat, 'Value') and val_pat.Value:
+                    return str(val_pat.Value).strip()
 
-            # 2. Text Pattern 시도 (Word, Chrome, Edge, RichEdit 등)
-            text_pat = ctrl.GetPattern(auto.PatternId.TextPattern)
-            if text_pat and hasattr(text_pat, 'DocumentRange'):
-                doc_text = text_pat.DocumentRange.GetText(-1)
-                if doc_text and doc_text.strip():
-                    return str(doc_text).strip()
+                # 2. Text Pattern 시도 (Word, Chrome, Edge, RichEdit 등)
+                text_pat = ctrl.GetPattern(auto.PatternId.TextPattern)
+                if text_pat and hasattr(text_pat, 'DocumentRange'):
+                    doc_text = text_pat.DocumentRange.GetText(-1)
+                    if doc_text and doc_text.strip():
+                        return str(doc_text).strip()
 
-            # 3. Property 직접 조회
-            prop_val = ctrl.GetPropertyValue(auto.PropertyId.ValueValueProperty)
-            if prop_val and str(prop_val).strip():
-                return str(prop_val).strip()
-
+                # 3. Property 직접 조회
+                prop_val = ctrl.GetPropertyValue(auto.PropertyId.ValueValueProperty)
+                if prop_val and str(prop_val).strip():
+                    return str(prop_val).strip()
         except Exception:
             pass
 

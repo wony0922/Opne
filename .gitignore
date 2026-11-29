@@ -14,3 +14,6 @@ env/
 # VS Code
 .vscode/*
 !.vscode/settings.json
+
+# uiautomation 라이브러리 자동 생성 로그
+@AutomationLog.txt

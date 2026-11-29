@@ -69,7 +69,11 @@ class AgenticLinterApp:
             config.HOTKEY_INSPECT: self.inspect_clipboard
         })
 
-        self.last_clipboard_text = ""
+        # 클립보드 초기 텍스트를 현재 클립보드로 초기화하여 시작하자마자 자동 검사되는 것 방지
+        try:
+            self.last_clipboard_text = self.root.clipboard_get() or ""
+        except Exception:
+            self.last_clipboard_text = ""
 
     def run(self):
         """프로그램 실행"""

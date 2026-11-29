@@ -150,7 +150,6 @@ class LinterDashboardUI:
             play_card, font=("Malgun Gothic", 10), bg="#0f172a", fg=fg_white,
             insertbackground="white", highlightbackground="#334155", highlightthickness=1, relief="flat"
         )
-        self.test_input.insert(0, "밥ㅂ을 먹자구나! 오늘 수업은 아무 문제 업어")
         self.test_input.pack(fill="x", ipady=6, pady=(0, 6))
         self.test_input.bind("<Return>", lambda e: self._run_playground_test())
 

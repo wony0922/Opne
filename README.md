@@ -39,26 +39,31 @@
 
 ## ⌨️ 단축키 안내
 
-[!NOTE] **Hybrid Naver‑Gemini 워크플로우**
-
-다음은 로컬 Naver 맞춤법 검사와 Gemini LLM을 결합한 2단계 교정 흐름을 시각화한 다이어그램입니다.
+> [!NOTE]
+> **Bareun(바른) + Gemini Agent 하이브리드 워크플로우 아키텍처**
+> 
+> 형태소 분석 기반 초고속 맞춤법 엔진(Bareun)과 생성형 AI 에이전트(Gemini/KoBART)를 결합한 2단계 계층형 하이브리드 교정 파이프라인입니다.
 
 ```mermaid
 flowchart TD
-    A[사용자 입력 텍스트] --> B{Naver Speller 사용?}
-    B -->|예| C[passportKey 자동 추출]
-    C --> D[Naver SpellerProxy 호출]
-    D --> E{교정 성공?}
-    E -->|예| F[수정된 텍스트 반환]
-    E -->|아니오| G[Gemini LLM fallback]
-    G --> F
-    B -->|아니오| G
-    F --> H[결과 출력 및 UI에 표시]
+    A["사용자 입력 텍스트 (UI Automation 실시간 감지)"] --> B{"1단계: Bareun 형태소 검사기"}
+    B -->|"기초 오타·띄어쓰기·조사 (0.1s)"| C["1차 형태소 교정안 도출"]
+    B -->|"오프라인 / Fallback"| D["내장 한국어 지능형 규칙 엔진"]
+    
+    C --> E["2단계: RAG 규정집 검색 & 장기 기억(Memory)"]
+    D --> E
+    
+    E --> F["3단계: Gemini Agent / KoBART 앙상블"]
+    F -->|"문맥 파악 · 어조 다듬기 · 동음이의어 보정"| G["최종 지능형 교정안"]
+    
+    G --> H["Validator Agent (코사인 유사도 의미 보존 검증)"]
+    H -->|"오류 감지 시"| I["플로팅 린터 팝업 (HWP 빨간 밑줄 표기)"]
+    H -->|"정상 문장"| J["검사 통과 (팝업 미노출)"]
 ```
 
-- **Naver Speller**: `passportKey` 를 실시간으로 추출해 로컬에서 빠르게 교정합니다.
-- **Gemini fallback**: Naver 키가 만료되었거나 오류가 발생하면 Gemini LLM(1.5‑flash) 로 교정합니다.
-- `use_naver_first` 플래그로 이 흐름을 켜고 끌 수 있습니다.
+- **1단계 (Bareun API)**: 형태소 분석을 통해 띄어쓰기, 표준어, 맞춤법, 조사/어미 오류를 0.1초 내외로 정밀 검출.
+- **2단계 (Gemini Agent / KoBART)**: 형태소 분석기가 놓치기 쉬운 문맥상 어색한 단어, 동음이의어(결제/결재 등), 어조 변환 및 고유명사를 지능형으로 보완.
+- **가드레일 (Validator Agent)**: 코사인 유사도 0.50 이상 의미 보존 검증을 통과해야만 최종 교정안 채택.
 
 ---
 

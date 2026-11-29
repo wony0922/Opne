@@ -10,10 +10,12 @@ DATA_DIR.mkdir(exist_ok=True)
 # .env 로드
 load_dotenv(BASE_DIR / ".env")
 
-# LLM 설정 (기본: Gemini, 빠르고 강력한 한국어 처리)
+# LLM 및 외부 맞춤법 엔진 설정
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+BAREUN_API_KEY = os.getenv("BAREUN_API_KEY", "")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").lower()
+USE_BAREUN_FIRST = os.getenv("USE_BAREUN_FIRST", "true").lower() == "true"
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
