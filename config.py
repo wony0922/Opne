@@ -17,6 +17,15 @@ BAREUN_API_KEY = os.getenv("BAREUN_API_KEY", "")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").lower()
 USE_BAREUN_FIRST = os.getenv("USE_BAREUN_FIRST", "true").lower() == "true"
 
+# LLM(Gemini/OpenAI) 호출 시점 (토큰 절약)
+#  - "sentence_end": 실시간 타이핑 중에는 바른+규칙 엔진만, 문장이 끝났을 때(. ? ! 또는 Enter)·
+#                    클립보드/단축키/Playground 검사 시에만 LLM 호출 (기본값)
+#  - "always"      : 매 검사마다 LLM 호출
+#  - "off"         : LLM 호출 안 함 (바른 + 규칙 엔진만)
+LLM_MODE = os.getenv("LLM_MODE", "sentence_end").lower()
+# 같은 문장 재검사 시 API를 다시 부르지 않도록 결과를 보관하는 개수
+RESULT_CACHE_SIZE = int(os.getenv("RESULT_CACHE_SIZE", "256"))
+
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 

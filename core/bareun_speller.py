@@ -10,6 +10,8 @@
 import os
 from typing import Dict, Any, Optional
 
+from core import api_usage
+
 try:
     import bareunpy as br
     HAS_BAREUNPY = True
@@ -48,6 +50,7 @@ class BareunSpeller:
             return {**no_error, "_fallback": True}
 
         try:
+            api_usage.record("bareun")
             res = self._corrector.correct_error(text)
             data = self._corrector.as_json(res)
 

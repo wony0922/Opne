@@ -18,6 +18,7 @@ import tkinter as tk
 from pynput import keyboard
 
 import config
+from core import api_usage
 from core.memory import SpellingRulesRAG, LongTermMemory
 from core.agents import MultiAgentOrchestrator
 from core.perception import KeyboardPerceptionManager
@@ -122,16 +123,18 @@ class AgenticLinterApp:
                 if clip and clip != self.last_clipboard_text and len(clip.strip()) >= config.MIN_TEXT_LENGTH:
                     self.last_clipboard_text = clip
                     print(f"\n[클립보드 감지] \"{clip.strip()[:35]}...\"")
-                    self.on_text_detected(clip.strip())
+                    self.on_text_detected(clip.strip(), is_final=True)
             except Exception:
                 pass
 
-    def on_text_detected(self, text: str):
-        """타이핑 멈춤 또는 클립보드 감지 시 에이전트 분석 실행"""
+    def on_text_detected(self, text: str, is_final: bool = False):
+        """타이핑 멈춤 또는 클립보드 감지 시 에이전트 분석 실행
+        is_final=False(타이핑 중)이면 LLM_MODE 설정에 따라 바른+규칙 엔진만 사용해 토큰 절약"""
         def _process():
             try:
                 print(f"[검사 시작] 텍스트: \"{text}\"")
-                result = self.orchestrator.process_text(text)
+                result = self.orchestrator.process_text(text, is_final=is_final)
+                print(f"  [API 사용량] {api_usage.summary()}")
                 if result and result.get("has_error", False):
                     errors = result.get('errors', [])
                     corrected = result.get('corrected', text)
@@ -170,7 +173,7 @@ class AgenticLinterApp:
 
     def test_inspect_text(self, text: str) -> Dict[str, Any]:
         """대시보드 Playground 즉석 검사 요청 처리"""
-        return self.orchestrator.process_text(text)
+        return self.orchestrator.process_text(text, is_final=True)
 
     def handle_tab_auto_replace(self):
         """팝업이 떠 있을 때 Tab 키를 누르면 기존에 잘못 작성된 문장을 지우고 교정안으로 자동 치환"""
@@ -225,7 +228,7 @@ class AgenticLinterApp:
                 clip_text = self.root.clipboard_get()
                 if clip_text and clip_text.strip():
                     print(f"\n[수동 검사 요청] {clip_text[:40]}...")
-                    self.on_text_detected(clip_text.strip())
+                    self.on_text_detected(clip_text.strip(), is_final=True)
             except Exception as e:
                 print(f"[클립보드 읽기 실패] {e}")
 

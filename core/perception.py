@@ -62,7 +62,7 @@ class WindowsUIAccessibility:
 class KeyboardPerceptionManager:
     """백그라운드 키보드 감시 및 Windows 접근성 API 통합 관리자"""
     def __init__(self, 
-                 on_text_ready: Callable[[str], None], 
+                 on_text_ready: Callable[[str, bool], None],
                  on_toggle_status: Callable[[bool], None], 
                  on_escape_pressed: Optional[Callable[[], None]] = None, 
                  on_tab_pressed: Optional[Callable[[], None]] = None):
@@ -77,6 +77,7 @@ class KeyboardPerceptionManager:
         self.debounce_timer: Optional[threading.Timer] = None
         self.listener: Optional[keyboard.Listener] = None
         self.last_inspected_text = ""
+        self.last_inspected_final = False
 
     def start(self):
         """키보드 리스너 시작"""
@@ -177,14 +178,17 @@ class KeyboardPerceptionManager:
         if not target_text or len(target_text) < config.MIN_TEXT_LENGTH:
             return
 
-        # 중복 검사 방지
-        if target_text == self.last_inspected_text:
+        # 중복 검사 방지 (단, 타이핑 중 가벼운 검사만 했던 문장은 Enter 시 LLM 포함 전체 검사 허용)
+        is_final = clear_after
+        if target_text == self.last_inspected_text and (self.last_inspected_final or not is_final):
             return
         self.last_inspected_text = target_text
+        self.last_inspected_final = is_final
 
-        self.on_text_ready(target_text)
+        self.on_text_ready(target_text, is_final)
 
     def clear_buffer(self):
         with self.lock:
             self.buffer = ""
         self.last_inspected_text = ""
+        self.last_inspected_final = False

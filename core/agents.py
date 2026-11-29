@@ -6,7 +6,11 @@
 - MultiAgentOrchestrator: 전체 에이전트 협업 파이프라인 제어
 """
 
+import copy
+import threading
+from collections import OrderedDict
 from typing import Dict, Any, Optional
+from core import api_usage
 from core.preprocessor import TextPreprocessor
 from core.embedding import SemanticValidator
 from core.llm_client import LLMClient
@@ -15,6 +19,9 @@ from core.bareun_speller import BareunSpeller
 from core.tools import ToolRegistry
 from core.korean_rules import KoreanRuleEngine
 import config
+
+# 문장 종결로 간주하는 끝 글자 (이 글자로 끝나면 LLM 문맥 검사까지 수행)
+SENTENCE_END_CHARS = (".", "?", "!", "…", "~", "。")
 
 class WatcherAgent:
     """[입력 감시 에이전트] 텍스트 스트림에서 유효한 문장을 선별"""
@@ -38,7 +45,7 @@ class ProofreaderAgent:
         self.use_bareun = use_bareun
         self.bareun = BareunSpeller.get_instance(config.BAREUN_API_KEY)
 
-    def proofread(self, sentence: str) -> Dict[str, Any]:
+    def proofread(self, sentence: str, use_llm: bool = True) -> Dict[str, Any]:
         # 사용자가 실제로 입력한 원문 (UI 밑줄 표기 / 자동 치환 시 삭제 길이 계산에 사용되므로 절대 덮어쓰지 않음)
         original = sentence
         current_text = sentence
@@ -68,7 +75,9 @@ class ProofreaderAgent:
         user_vocab = self.memory.data.get("user_vocabulary", [])
 
         # ── 4단계: Transformer (KoGrammar) / LLM (Gemini) 딥러닝 추론 (문맥/어조/동음이의어 보완) ──
-        llm_result = self.llm.proofread(current_text, rag_context=rag_context, user_vocab=user_vocab)
+        # (토큰 절약) 실시간 타이핑 중 미완성 문장은 LLM을 건너뛰고 바른 + 규칙 엔진 결과만 사용
+        llm_result = (self.llm.proofread(current_text, rag_context=rag_context, user_vocab=user_vocab)
+                      if use_llm else None)
 
         if llm_result and llm_result.get("has_error", False):
             llm_errors = llm_result.get("errors", [])
@@ -148,15 +157,62 @@ class MultiAgentOrchestrator:
                                             use_bareun=config.USE_BAREUN_FIRST)
         self.validator = ValidatorAgent(self.memory)
 
-    def process_text(self, raw_text: str) -> Optional[Dict[str, Any]]:
+        # 같은 문장 재검사 시 Bareun/Gemini를 다시 호출하지 않도록 결과 보관 (LRU)
+        self._cache: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
+        self._cache_lock = threading.Lock()
+
+    @staticmethod
+    def is_sentence_complete(text: str) -> bool:
+        """문장 종결 부호로 끝나면 완성된 문장으로 간주"""
+        return text.rstrip().endswith(SENTENCE_END_CHARS)
+
+    def _should_use_llm(self, target: str, is_final: bool) -> bool:
+        mode = config.LLM_MODE
+        if mode == "off":
+            return False
+        if mode == "always":
+            return True
+        return is_final or self.is_sentence_complete(target)
+
+    def _cache_get(self, key: tuple) -> Optional[Dict[str, Any]]:
+        with self._cache_lock:
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return copy.deepcopy(self._cache[key])
+        return None
+
+    def _cache_put(self, key: tuple, value: Dict[str, Any]) -> None:
+        with self._cache_lock:
+            self._cache[key] = copy.deepcopy(value)
+            self._cache.move_to_end(key)
+            while len(self._cache) > max(config.RESULT_CACHE_SIZE, 0):
+                self._cache.popitem(last=False)
+
+    def process_text(self, raw_text: str, is_final: bool = False) -> Optional[Dict[str, Any]]:
+        """
+        is_final=True: 사용자가 명시적으로 검사를 요청했거나(클립보드/단축키/Playground/Enter)
+                       문장 입력이 끝난 경우 → LLM까지 포함한 전체 검사
+        """
         # 1. Watcher 관찰
         target = self.watcher.evaluate(raw_text)
         if not target:
             return None
 
+        use_llm = self._should_use_llm(target, is_final)
+        # 사용자 단어장이 바뀌면 결과도 달라지므로 캐시 키에 포함
+        vocab_key = tuple(self.memory.data.get("user_vocabulary", []))
+
+        # LLM까지 돌린 결과가 있으면 그게 더 정확하므로 우선 재사용
+        for key in ((target, True, vocab_key), (target, use_llm, vocab_key)):
+            cached = self._cache_get(key)
+            if cached is not None:
+                api_usage.record("cache_hit")
+                return cached
+
         # 2. Proofreader 교정 (앙상블: Bareun + 규칙 + RAG + Transformer/LLM)
-        draft = self.proofreader.proofread(target)
+        draft = self.proofreader.proofread(target, use_llm=use_llm)
 
         # 3. Validator 검증
         verified = self.validator.validate(target, draft)
+        self._cache_put((target, use_llm, vocab_key), verified)
         return verified

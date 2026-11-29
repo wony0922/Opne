@@ -10,6 +10,7 @@ import json
 import requests
 import config
 
+from core import api_usage
 from core.korean_rules import KoreanRuleEngine
 from core.transformer_model import TransformerSpellChecker
 
@@ -105,6 +106,7 @@ class LLMClient:
             }
         }
         try:
+            api_usage.record("gemini")
             resp = requests.post(url, headers=headers, json=payload, timeout=8)
             if resp.status_code == 200:
                 data = resp.json()
@@ -116,6 +118,7 @@ class LLMClient:
 
     def _call_openai(self, prompt: str, original_text: str) -> dict:
         """OpenAI API 호출"""
+        api_usage.record("openai")
         url = "https://api.openai.com/v1/chat/completions"
         headers = {
             "Content-Type": "application/json",
