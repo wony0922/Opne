@@ -124,20 +124,28 @@ class TransformerSpellChecker:
         try:
             import torch
             with self._lock:
-                input_ids = self.tokenizer.encode(text, return_tensors="pt")
+                # KoBART 토크나이저는 시작/끝 토큰을 자동으로 붙이지 않으므로 직접 붙임.
+                # (빠뜨리면 모델이 문장 끝을 몰라 뒤에 의미 없는 글자를 계속 생성함)
+                tok = self.tokenizer
+                body_ids = tok.encode(text.strip())
+                input_ids = torch.tensor([[tok.bos_token_id] + body_ids + [tok.eos_token_id]])
                 with torch.no_grad():
                     output_ids = self.model.generate(
                         input_ids,
-                        max_length=128,
+                        # 교정문은 원문과 길이가 비슷해야 하므로 생성 길이를 원문 기준으로 제한
+                        max_new_tokens=len(body_ids) + 8,
                         num_beams=4,
                         early_stopping=True,
-                        no_repeat_ngram_size=2
+                        eos_token_id=tok.eos_token_id,
                     )
-                corrected_text = self.tokenizer.decode(
-                    output_ids[0], skip_special_tokens=True
-                ).strip()
+                corrected_text = tok.decode(output_ids[0], skip_special_tokens=True).strip()
 
             if corrected_text == text.strip():
+                return {"has_error": False, "original": text, "corrected": text, "errors": []}
+
+            # 모델이 원문에 없던 문장을 지어 붙이는 경우(환각)는 결과를 버림
+            if len(corrected_text) > len(text.strip()) * 1.3 + 3:
+                print(f"[Transformer] 원문보다 지나치게 긴 출력이라 무시: \"{corrected_text[:40]}...\"")
                 return {"has_error": False, "original": text, "corrected": text, "errors": []}
 
             errors = self._extract_diff_errors(text.strip(), corrected_text)

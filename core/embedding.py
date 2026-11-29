@@ -1,17 +1,43 @@
 """
-[03~04강: 워드 임베딩과 문장 임베딩 & Transformer 구조]
-- N-gram 및 문자 기반 벡터 표현
-- 코사인 유사도(Cosine Similarity) 계산
-- 원문-교정문 간 의미 왜곡 방지 검증 (Semantic Preservation Verification)
+[03강: 텍스트의 벡터 표현과 코사인 유사도 — 출력 Guardrail]
+- 자모 단위 n-gram 빈도 벡터(희소 표현, sparse vector)로 원문과 교정문을 표현
+  ※ Word2Vec·문장 임베딩 같은 '학습된 의미 임베딩'이 아니라 글자 모양 기반 벡터임
+- 코사인 유사도가 기준 미만이면 '엉뚱한 문장으로 바뀐 것'(LLM 환각)으로 보고 교정 보류
+- 글자 유사도로는 뜻이 뒤집힌 경우(안 갈게요, 3시→5시)를 못 잡으므로
+  숫자·부정어(안/못/않)가 바뀌었는지 따로 검사 (핵심 정보 보존 검사)
 """
 
 import math
+import re
 from collections import Counter
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from core.preprocessor import TextPreprocessor
 
+# 띄어 쓴 부정 부사 (예: "안 갈게요", "못 가요")
+_NEGATION_WORDS = {"안", "못"}
+# 붙여 쓰는 부정 표현 (예: "가지 않아요"). "않되 → 안 돼"처럼 표기만 바뀌는 교정은
+# 부정 표현 '개수'가 그대로라 통과함
+_NEGATION_MORPHEMES = ("않",)
+
+
 class SemanticValidator:
-    """임베딩 및 코사인 유사도 기반 의미 검증기"""
+    """글자 n-gram 벡터의 코사인 유사도 + 핵심 정보(숫자·부정어) 보존 검사기"""
+
+    @staticmethod
+    def _negation_count(text: str) -> int:
+        words = re.findall(r"[가-힣]+", text)
+        count = sum(1 for w in words if w in _NEGATION_WORDS)
+        count += sum(text.count(m) for m in _NEGATION_MORPHEMES)
+        return count
+
+    @classmethod
+    def find_critical_change(cls, original: str, corrected: str) -> Optional[str]:
+        """교정 과정에서 숫자나 부정 표현이 바뀌었으면 그 이유를, 아니면 None을 반환"""
+        if Counter(re.findall(r"\d+", original)) != Counter(re.findall(r"\d+", corrected)):
+            return "숫자가 바뀌었습니다"
+        if cls._negation_count(original) != cls._negation_count(corrected):
+            return "부정 표현(안·못·않)이 더해지거나 빠졌습니다"
+        return None
 
     @staticmethod
     def text_to_jamo_string(text: str) -> str:
@@ -45,7 +71,7 @@ class SemanticValidator:
         return float(dot_product)
 
     @classmethod
-    def verify_semantic_preservation(cls, original: str, corrected: str, threshold: float = 0.50) -> Tuple[bool, float]:
+    def verify_semantic_preservation(cls, original: str, corrected: str, threshold: float = 0.30) -> Tuple[bool, float]:
         """
         맞춤법 교정문이 원문의 핵심 의미를 보존하는지 검증
         (환각이나 엉뚱한 문장 생성 방지)

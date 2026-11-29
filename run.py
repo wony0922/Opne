@@ -1,5 +1,5 @@
 """
-AgenticLinter 원클릭 파이썬 런처
+Opne 원클릭 파이썬 런처
 - 1. 필수 의존성 패키지(transformers, torch 등) 검사 및 자동 설치
 - 2. 허깅페이스 오픈소스 AI 맞춤법 모델(KoBART) 가중치 파일 검사 및 확실한 다운로드 보장
      - 로드 오류 발생 시 손상된 캐시 삭제 → 최대 2회 자동 재다운로드
@@ -50,7 +50,7 @@ def _delete_model_cache(model_name: str):
 
 def check_and_install_dependencies():
     print("====================================================================")
-    print("  ⚡ AgenticLinter (오픈소스 AI 맞춤법 린터) 가동 준비")
+    print("  ⚡ Opne (오픈소스 AI 맞춤법 린터) 가동 준비")
     print("====================================================================")
     print("\n[1/3] 필수 의존성 및 AI 딥러닝 패키지 검사 중...")
     missing_packages = []
@@ -139,8 +139,8 @@ def run_app():
     print("="*68)
     print("\n  >> 실시간 모니터링이 시작되었습니다. 글을 작성해 보세요! <<\n")
 
-    from main import AgenticLinterApp
-    app = AgenticLinterApp()
+    from main import OpneApp
+    app = OpneApp()
     try:
         app.run()
     except KeyboardInterrupt:
@@ -149,6 +149,11 @@ def run_app():
 
 if __name__ == "__main__":
     check_and_install_dependencies()
-    ensure_model_downloaded()
     ensure_env_file()
+    import config
+    if config.HAS_CLOUD_LLM:
+        # API 키가 있으면 로컬 예비 모델(KoGrammar)은 쓰이지 않으므로 다운로드 생략
+        print("\n[2/3] API 키가 있어 로컬 예비 모델(KoGrammar) 다운로드를 건너뜁니다.")
+    else:
+        ensure_model_downloaded()
     run_app()

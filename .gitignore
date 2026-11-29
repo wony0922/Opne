@@ -17,3 +17,6 @@ env/
 
 # uiautomation 라이브러리 자동 생성 로그
 @AutomationLog.txt
+
+# 대시보드 [설정]에서 저장한 개인 설정
+data/user_settings.json

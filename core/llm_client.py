@@ -64,8 +64,9 @@ class LLMClient:
         self.provider = config.LLM_PROVIDER
         self.gemini_key = config.GEMINI_API_KEY
         self.openai_key = config.OPENAI_API_KEY
-        # 04강: 오픈소스 Hugging Face 트랜스포머 맞춤법 교정 모델 탑재
-        self.transformer_checker = TransformerSpellChecker()
+        # 04강: 오픈소스 트랜스포머(KoGrammar) — API 키가 없을 때만 쓰는 예비 모델.
+        # 키가 있으면 한 번도 호출되지 않으므로 불러오지 않음 (메모리·시작 시간 절약)
+        self.transformer_checker = None if config.HAS_CLOUD_LLM else TransformerSpellChecker()
 
     def proofread(self, text: str, rag_context: str = "", user_vocab: list = None) -> dict:
         """
@@ -84,9 +85,11 @@ class LLMClient:
 [참고 맞춤법 규정]:\n{rag_context if rag_context else "관련 규정 없음"}
 [검사 대상 텍스트]:\n{text}"""
             return self._call_openai(user_prompt, text)
-        else:
-            # 2. API 키가 없으면 허깅페이스 오픈소스 트랜스포머 모델 (KoBART) 로컬 신경망 추론
+        elif self.transformer_checker is not None:
+            # 2. API 키가 없으면 로컬 KoGrammar 예비 모델로 추론
             return self.transformer_checker.proofread(text)
+        else:
+            return self._fallback_rule_engine(text)
 
     def _call_gemini(self, prompt: str, original_text: str) -> dict:
         """Google Gemini API 호출"""

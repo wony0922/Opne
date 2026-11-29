@@ -1,5 +1,5 @@
 """
-[AgenticLinter 단위 및 통합 파이프라인 검증 테스트]
+[Opne 단위 및 통합 파이프라인 검증 테스트]
 """
 
 import sys

@@ -1,10 +1,11 @@
 """
 ====================================================================
-AgenticLinter - 실시간 AI 맞춤법 & 오탈자 검사 에이전트
+Opne - 실시간 AI 맞춤법 & 오탈자 검사 에이전트
 ====================================================================
 단축키:
   - [Ctrl + Shift + S] : 실시간 감지 ON / OFF 토글
   - [Ctrl + Alt + C]   : 현재 복사된 클립보드 즉시 검사
+  - [Ctrl + Alt + Space]:  현재 입력창 전체 즉시 검사
   - [Tab]              : 검사 팝업에서 교정안 클립보드 복사 적용
   - [A]                : 신조어/전문용어 사용자 단어장에 등록 (재경고 방지)
   - [Esc]              : 팝업 닫기
@@ -19,16 +20,17 @@ from pynput import keyboard
 
 import config
 from core import api_usage
+from core.settings import settings
 from core.memory import SpellingRulesRAG, LongTermMemory
 from core.agents import MultiAgentOrchestrator
 from core.perception import KeyboardPerceptionManager
 from core.ui_overlay import FloatingLinterUI
 from core.ui_dashboard import LinterDashboardUI
 
-class AgenticLinterApp:
+class OpneApp:
     def __init__(self):
         print("="*64)
-        print("  ⚡ AgenticLinter (실시간 맞춤법 린터) 초기화 중...")
+        print("  ⚡ Opne (실시간 맞춤법 린터) 초기화 중...")
         print("="*64)
 
         # 1. RAG & Long-term Memory 초기화 (06, 11강)
@@ -67,7 +69,9 @@ class AgenticLinterApp:
         # 글로벌 핫키 리스너
         self.hotkeys = keyboard.GlobalHotKeys({
             config.HOTKEY_TOGGLE: self.perception.toggle_active,
-            config.HOTKEY_INSPECT: self.inspect_clipboard
+            config.HOTKEY_INSPECT: self.inspect_clipboard,
+            config.HOTKEY_INSPECT_FIELD: lambda: threading.Thread(
+                target=self.perception.inspect_focused_field, daemon=True).start(),
         })
 
         # 클립보드 초기 텍스트를 현재 클립보드로 초기화하여 시작하자마자 자동 검사되는 것 방지
@@ -97,19 +101,29 @@ class AgenticLinterApp:
         self.root.mainloop()
 
     def _monitor_ai_status(self):
-        """AI 모델 로딩 상태를 확인하여 대시보드 뱃지 업데이트"""
+        """실제로 쓰이는 교정 엔진을 대시보드 뱃지에 표시 (예: '바른 + Gemini 사용 중')"""
         time.sleep(1.0)
-        # 트랜스포머 체커 참조
-        checker = self.orchestrator.proofreader.llm.transformer_checker
+        proofreader = self.orchestrator.proofreader
+        engines = ["바른"] if proofreader.use_bareun and proofreader.bareun.is_ready else []
+
+        if config.HAS_CLOUD_LLM:
+            engines.append("Gemini" if config.LLM_PROVIDER == "gemini" else "OpenAI")
+            self.dashboard.update_ai_status(" + ".join(engines) + " 사용 중", color="#22c55e")
+            return
+
+        # API 키가 없을 때만: 로컬 예비 모델(KoGrammar) 로딩 상태 표시
+        checker = proofreader.llm.transformer_checker
         while True:
             if checker.is_loaded:
-                self.dashboard.update_ai_status("KoBART Transformer AI 준비 완료", color="#22c55e")
+                label = " + ".join(engines + ["로컬 KoGrammar"]) + " 사용 중"
+                self.dashboard.update_ai_status(label, color="#22c55e")
                 break
             elif checker.load_error:
-                self.dashboard.update_ai_status("지능형 하이브리드 엔진 가동 중", color="#38bdf8")
+                label = " + ".join(engines + ["규칙 엔진"]) + " 사용 중 (로컬 모델 실패)"
+                self.dashboard.update_ai_status(label, color="#f59e0b")
                 break
             else:
-                self.dashboard.update_ai_status("AI 모델 준비 중...", color="#f59e0b")
+                self.dashboard.update_ai_status("로컬 예비 모델 준비 중...", color="#f59e0b")
             time.sleep(1.5)
 
     def _clipboard_watcher_loop(self):
@@ -120,6 +134,10 @@ class AgenticLinterApp:
                 continue
             try:
                 clip = self.root.clipboard_get()
+                if not settings.get("clipboard_auto_check"):
+                    # 꺼져 있는 동안 복사한 내용은 다시 켰을 때 검사하지 않도록 기억만 해 둠
+                    self.last_clipboard_text = clip
+                    continue
                 if clip and clip != self.last_clipboard_text and len(clip.strip()) >= config.MIN_TEXT_LENGTH:
                     self.last_clipboard_text = clip
                     print(f"\n[클립보드 감지] \"{clip.strip()[:35]}...\"")
@@ -223,6 +241,10 @@ class AgenticLinterApp:
 
     def inspect_clipboard(self):
         """Ctrl + Alt + C: 현재 클립보드 텍스트 강제 검사"""
+        if not self.perception.is_active:
+            print("[클립보드 검사 무시] 감지가 꺼져 있습니다.")
+            return
+
         def _inspect():
             try:
                 clip_text = self.root.clipboard_get()
@@ -253,7 +275,7 @@ class AgenticLinterApp:
         print(f"[사전 등록] 사용자 단어 추가: {word}")
 
 if __name__ == "__main__":
-    app = AgenticLinterApp()
+    app = OpneApp()
     try:
         app.run()
     except KeyboardInterrupt:

@@ -1,1 +1,1 @@
-# AgenticLinter Core Package
+# Opne Core Package

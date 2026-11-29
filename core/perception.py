@@ -13,6 +13,14 @@ from typing import Callable, Optional
 from pynput import keyboard
 import config
 from core.hangul import HangulAutomata
+from core.settings import settings, TRIGGER_PAUSE, TRIGGER_SENTENCE_END, TRIGGER_HOTKEY
+
+# 이 키를 누르면 문장이 끝난 것으로 보고 검사 (실시간 / 문장 끝 모드)
+SENTENCE_END_KEYS = (".", "?", "!")
+# 검사 완료 범위를 자를 때 쓰는 문장 경계 문자
+SENTENCE_BOUNDARY_CHARS = (".", "?", "!", "…", "。", "\n")
+# 문장 부호 입력 후 입력창에 반영될 때까지 기다리는 시간(초)
+SENTENCE_END_READ_DELAY = 0.25
 
 try:
     import uiautomation as auto
@@ -79,6 +87,13 @@ class KeyboardPerceptionManager:
         self.last_inspected_text = ""
         self.last_inspected_final = False
 
+        # 문장 끝까지 검사를 마친 입력창 앞부분 (다음 검사에서 제외해 재검사 방지)
+        self.checked_prefix = ""
+        # 재검사 최소 간격 계산용
+        self.last_check_time = 0.0
+        self._pending_sentence_end = False
+        self._deferred_enter_text: Optional[str] = None
+
     def start(self):
         """키보드 리스너 시작"""
         self.listener = keyboard.Listener(
@@ -92,12 +107,24 @@ class KeyboardPerceptionManager:
             self.listener.stop()
 
     def toggle_active(self):
-        """프로그램 감지 ON / OFF 토글"""
-        self.is_active = not self.is_active
+        """[단축키] 프로그램 감지 ON / OFF 토글"""
+        self.set_active(not self.is_active)
+
+    def set_active(self, is_active: bool):
+        """감지 ON / OFF (대시보드 버튼·단축키 공용).
+        끌 때는 이미 예약된 검사 타이머도 취소해서, 끈 뒤에 검사가 실행되지 않도록 함"""
+        self.is_active = is_active
+        self._cancel_timer()
+        self._pending_sentence_end = False
+        self._deferred_enter_text = None
         with self.lock:
             self.buffer = ""
         self.on_toggle_status(self.is_active)
 
+
+    # ──────────────────────────────────────────────
+    # 키 입력 감시
+    # ──────────────────────────────────────────────
     def _on_press(self, key):
         if not self.is_active:
             return
@@ -113,21 +140,37 @@ class KeyboardPerceptionManager:
                     self.on_tab_pressed()
                 return
 
-            # 2. 일반 문자 및 스페이스
+            # 검사 시점은 여러 개를 함께 켤 수 있음 (설정 창 체크박스)
+            modes = settings.get("trigger_modes")
+            on_pause = TRIGGER_PAUSE in modes
+            # 문장 끝 감지(검사 범위 초기화 포함)는 '타이핑 멈출 때' 모드에서도 함께 동작
+            on_sentence_end = TRIGGER_SENTENCE_END in modes or on_pause
+
+            # 2. 일반 문자 (Ctrl 조합 등 제어 문자는 무시)
             if hasattr(key, 'char') and key.char is not None:
                 char = key.char
+                if len(char) != 1 or ord(char) < 32:
+                    return
                 with self.lock:
                     self.buffer += char
                     if len(self.buffer) > config.MAX_BUFFER_LENGTH:
                         self.buffer = self.buffer[-config.MAX_BUFFER_LENGTH:]
-                self._reset_debounce_timer()
+
+                if char in SENTENCE_END_KEYS and on_sentence_end:
+                    # 문장 부호는 키 입력 직후 아직 입력창에 반영되지 않았으므로 잠시 뒤 읽음
+                    self._schedule_check(SENTENCE_END_READ_DELAY, sentence_end=True)
+                elif on_pause:
+                    self._schedule_check(settings.get("debounce_seconds"), sentence_end=False)
             elif key == keyboard.Key.space:
                 with self.lock:
                     self.buffer += " "
-                self._reset_debounce_timer()
+                if on_pause:
+                    self._schedule_check(settings.get("debounce_seconds"), sentence_end=False)
             elif key == keyboard.Key.enter:
-                # Enter 시 즉시 검사
-                self._trigger_check(clear_after=True)
+                # Enter: 키가 입력창에 반영되기 전(메신저 전송·줄바꿈 전)에 바로 읽어서 검사
+                if on_sentence_end:
+                    self._cancel_timer()
+                    self._trigger_check(sentence_end=True, is_enter=True)
             elif key == keyboard.Key.backspace:
                 with self.lock:
                     if self.buffer:
@@ -135,55 +178,131 @@ class KeyboardPerceptionManager:
         except Exception:
             pass
 
-    def _reset_debounce_timer(self):
-        """타이핑 멈춤 감지 시 UI 접근성 API 및 버퍼 확인"""
+    def _cancel_timer(self):
         if self.debounce_timer and self.debounce_timer.is_alive():
             self.debounce_timer.cancel()
 
-        self.debounce_timer = threading.Timer(config.DEBOUNCE_SECONDS, lambda: self._trigger_check(clear_after=False))
+    def _schedule_check(self, delay: float, sentence_end: bool):
+        """delay초 뒤 검사 예약 (새 입력이 오면 다시 예약). 문장 끝 예약은 이후 일반 예약에 덮이지 않도록 유지"""
+        if self.debounce_timer and self.debounce_timer.is_alive():
+            self.debounce_timer.cancel()
+            sentence_end = sentence_end or self._pending_sentence_end
+        self._pending_sentence_end = sentence_end
+        self.debounce_timer = threading.Timer(delay, lambda: self._trigger_check(sentence_end=sentence_end))
         self.debounce_timer.daemon = True
         self.debounce_timer.start()
 
-    def _trigger_check(self, clear_after: bool = False):
+    # ──────────────────────────────────────────────
+    # 이미 검사한 부분 추적
+    # ──────────────────────────────────────────────
+    def _unchecked_part(self, full: str) -> str:
+        """입력창 전체 텍스트 중 아직 검사하지 않은 뒷부분만 반환"""
+        prefix = self.checked_prefix
+        if prefix and full.startswith(prefix):
+            return full[len(prefix):]
+        if prefix:
+            # 사용자가 앞부분을 고쳤거나 다른 입력창으로 이동함 → 바뀐 지점이 속한 문장부터 다시 검사
+            common = 0
+            for a, b in zip(prefix, full):
+                if a != b:
+                    break
+                common += 1
+            cut = _last_boundary_end(full[:common])
+            self.checked_prefix = full[:cut]
+            return full[cut:]
+        return full
+
+    def _mark_checked(self, full: str, is_enter: bool):
+        """문장 끝이 감지된 시점까지의 내용을 '검사 완료'로 기록 → 다음 검사부터 제외"""
+        if is_enter:
+            # Enter는 아직 줄바꿈이 입력창에 반영되기 전이므로 현재 텍스트 전체가 끝난 문장
+            self.checked_prefix = full
+        else:
+            self.checked_prefix = full[:_last_boundary_end(full)]
+
+    # ──────────────────────────────────────────────
+    # 검사 실행
+    # ──────────────────────────────────────────────
+    def _trigger_check(self, sentence_end: bool = False, is_enter: bool = False):
         """
-        [지능형 하이브리드 인식]
-        1순위: Windows UI Automation(접근성 API)으로 실제 화면/입력창의 완성된 글자 읽기
+        [지능형 하이브리드 인식] 자동 검사 (타이핑 멈춤 / 문장 끝)
+        1순위: Windows UI Automation(접근성 API)으로 실제 입력창의 완성된 글자 읽기
         2순위: 접근성 API를 지원하지 않는 창일 경우 키스트로크 버퍼의 한글 오토마타 조립문 활용
         """
-        # 1. UI 접근성 API 시도 (화면의 진짜 완성된 텍스트)
-        ui_text = WindowsUIAccessibility.get_focused_input_text()
-        
-        target_text = ""
-        if ui_text and len(ui_text) >= config.MIN_TEXT_LENGTH:
-            # 여러 줄일 경우 마지막 문장(커서가 있는 현재 줄) 추출
-            lines = [line.strip() for line in ui_text.splitlines() if line.strip()]
-            if lines:
-                target_text = lines[-1]
-            else:
-                target_text = ui_text
+        self._pending_sentence_end = False
+        if not self.is_active:
+            return
 
-        # 2. UI 접근성으로 가져오지 못한 경우 백업 키스트로크 버퍼 활용
-        if not target_text:
+        # 재검사 최소 간격: 너무 자주 검사하지 않도록 남은 시간 뒤로 미룸 (문장 끝 여부는 유지)
+        cooldown = settings.get("cooldown_seconds")
+        elapsed = time.time() - self.last_check_time
+        if cooldown > 0 and elapsed < cooldown:
+            if is_enter:
+                # Enter 뒤에는 입력창이 비거나 줄이 바뀌므로 미루면 내용을 잃음 → 바로 읽되 검사만 미룸
+                self._deferred_enter_text = WindowsUIAccessibility.get_focused_input_text()
+            self._schedule_check(cooldown - elapsed + 0.05, sentence_end=sentence_end)
+            return
+
+        ui_text = self._deferred_enter_text or WindowsUIAccessibility.get_focused_input_text()
+        if self._deferred_enter_text:
+            is_enter = True
+            self._deferred_enter_text = None
+
+        target_text = ""
+        if ui_text:
+            new_part = self._unchecked_part(ui_text)
+            # 새로 쓴 부분이 여러 줄이면 마지막 줄(커서가 있는 줄)만 검사
+            lines = [line.strip() for line in new_part.splitlines() if line.strip()]
+            target_text = lines[-1] if lines else ""
+            if sentence_end:
+                self._mark_checked(ui_text, is_enter)
+
+        # UI 접근성으로 가져오지 못한 경우 백업 키스트로크 버퍼 활용
+        if ui_text is None:
             with self.lock:
                 raw_text = self.buffer.strip()
-                if clear_after:
-                    self.buffer = ""
+                if sentence_end:
+                    self.buffer = ""  # 문장이 끝났으면 검사할 내용 초기화
                 elif len(self.buffer) > 120:
                     lines = self.buffer.split("\n")
                     self.buffer = lines[-1] if lines else ""
-
             if raw_text and len(raw_text) >= config.MIN_TEXT_LENGTH:
                 target_text = HangulAutomata.convert_if_hangul_keystroke(raw_text)
 
+        self._dispatch(target_text, is_final=sentence_end)
+
+    def inspect_focused_field(self):
+        """[단축키] 현재 입력창 전체를 즉시 검사 (재검사 대기 시간 무시)"""
+        if not self.is_active:
+            print("[단축키 검사 무시] 감지가 꺼져 있습니다.")
+            return
+        if TRIGGER_HOTKEY not in settings.get("trigger_modes"):
+            print("[단축키 검사 무시] 설정에서 '단축키를 누를 때'가 꺼져 있습니다.")
+            return
+        self._cancel_timer()
+        ui_text = WindowsUIAccessibility.get_focused_input_text()
+        if not ui_text:
+            with self.lock:
+                ui_text = HangulAutomata.convert_if_hangul_keystroke(self.buffer.strip())
+                self.buffer = ""
+        else:
+            self.checked_prefix = ui_text
+        print("\n[입력창 전체 검사 요청]")
+        # 단축키는 사용자가 명시적으로 요청한 것이므로 중복 검사 방지도 건너뜀
+        self.last_inspected_text = ""
+        self._dispatch(ui_text or "", is_final=True)
+
+    def _dispatch(self, target_text: str, is_final: bool):
+        target_text = target_text.strip()
         if not target_text or len(target_text) < config.MIN_TEXT_LENGTH:
             return
 
-        # 중복 검사 방지 (단, 타이핑 중 가벼운 검사만 했던 문장은 Enter 시 LLM 포함 전체 검사 허용)
-        is_final = clear_after
+        # 중복 검사 방지 (단, 타이핑 중 가벼운 검사만 했던 문장은 문장 끝에서 LLM 포함 전체 검사 허용)
         if target_text == self.last_inspected_text and (self.last_inspected_final or not is_final):
             return
         self.last_inspected_text = target_text
         self.last_inspected_final = is_final
+        self.last_check_time = time.time()
 
         self.on_text_ready(target_text, is_final)
 
@@ -192,3 +311,11 @@ class KeyboardPerceptionManager:
             self.buffer = ""
         self.last_inspected_text = ""
         self.last_inspected_final = False
+
+
+def _last_boundary_end(text: str) -> int:
+    """text 안에서 마지막 문장 경계(. ? ! … 줄바꿈) 바로 뒤의 위치. 없으면 0"""
+    for i in range(len(text) - 1, -1, -1):
+        if text[i] in SENTENCE_BOUNDARY_CHARS:
+            return i + 1
+    return 0

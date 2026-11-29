@@ -1,16 +1,16 @@
 """
 [Action & Presentation: UI Overlay]
 - 코드 에디터(VS Code / Cursor) 스타일의 플로팅 린터 툴팁
-- 다크 테마, 반투명 오버레이
+- 밝고 깔끔한 라이트 테마 카드 (core/ui_theme.py 팔레트 사용)
 - 오타 하이라이트 및 수정 사유, 교정안 즉시 적용
 - HWP 스타일 빨간 밑줄 오류 표시
 - Esc 무시 시 같은 문장 내 동일 오류 재표시 방지
 """
 
 import tkinter as tk
-from tkinter import ttk
-import threading
 from typing import Dict, Any, Callable, Optional
+
+from core import ui_theme as T
 
 class FloatingLinterUI:
     """코드 에디터 스타일의 플로팅 린터 UI"""
@@ -50,17 +50,17 @@ class FloatingLinterUI:
             self.toast = tk.Toplevel(self.root)
             self.toast.overrideredirect(True)
             self.toast.attributes("-topmost", True)
-            self.toast.attributes("-alpha", 0.92)
+            self.toast.attributes("-alpha", 1.0)
 
-            bg_color = "#1e293b" if is_active else "#334155"
-            border_color = "#3b82f6" if is_active else "#64748b"
-
-            frame = tk.Frame(self.toast, bg=bg_color, highlightbackground=border_color, highlightthickness=1.5, padx=12, pady=8)
+            # 팝업과 같은 연한 하늘색 바탕 + 하늘색 테두리 (흰 화면 위에서도 잘 보이도록)
+            frame = tk.Frame(self.toast, bg=T.POPUP_BG, highlightbackground=T.POPUP_BORDER,
+                             highlightthickness=2, padx=14, pady=9)
             frame.pack(fill="both", expand=True)
 
-            status_icon = "🟢" if is_active else "⚪"
-            lbl = tk.Label(frame, text=f"{status_icon} {message}", font=("Malgun Gothic", 10, "bold"), fg="#f8fafc", bg=bg_color)
-            lbl.pack()
+            dot_color = T.SUCCESS if is_active else T.TEXT_FAINT
+            tk.Label(frame, text="●", font=(T.FONT, 10), fg=dot_color, bg=T.POPUP_BG).pack(side="left")
+            tk.Label(frame, text=message, font=(T.FONT, 10, "bold"), fg=T.TEXT,
+                     bg=T.POPUP_BG).pack(side="left", padx=(6, 0))
 
             # 화면 우측 하단 배치
             self.toast.update_idletasks()
@@ -127,80 +127,81 @@ class FloatingLinterUI:
                 self.window.destroy()
 
             self.window = tk.Toplevel(self.root)
-            self.window.title("AgenticLinter - 실시간 맞춤법 안내")
+            self.window.title("Opne - 실시간 맞춤법 안내")
             self.window.overrideredirect(True)
             self.window.attributes("-topmost", True)
-            self.window.attributes("-alpha", 0.96)
+            self.window.attributes("-alpha", 1.0)
 
-            # 다크 테마 팔레트
-            bg_main = "#0f172a"
-            bg_card = "#1e293b"
-            text_white = "#f8fafc"
-            text_red = "#f87171"
-            text_green = "#4ade80"
-            text_gray = "#94a3b8"
-            border_color = "#6366f1"
+            # 흰 웹페이지 위에서도 구분되도록: 진한 하늘색 테두리 + 하늘색 헤더 띠 + 연한 하늘색 본문
+            outer = tk.Frame(self.window, bg=T.POPUP_BG, highlightbackground=T.POPUP_BORDER,
+                             highlightcolor=T.POPUP_BORDER, highlightthickness=2)
+            outer.pack(fill="both", expand=True)
 
-            main_frame = tk.Frame(
-                self.window, bg=bg_main, highlightbackground=border_color, highlightthickness=2, padx=14, pady=12
-            )
-            main_frame.pack(fill="both", expand=True)
+            errs = display_result.get("errors", [])
 
-            # 헤더: 린터 타이틀 & 상태
-            header_frame = tk.Frame(main_frame, bg=bg_main)
-            header_frame.pack(fill="x", pady=(0, 8))
+            # 헤더 띠: 이름 + 오류 개수 배지 + 닫기
+            header_frame = tk.Frame(outer, bg=T.PRIMARY, padx=16, pady=9)
+            header_frame.pack(fill="x", side="top")
 
-            title_lbl = tk.Label(
-                header_frame, text="⚡ AI 에이전트 맞춤법 린터", font=("Malgun Gothic", 10, "bold"), fg="#818cf8", bg=bg_main
-            )
-            title_lbl.pack(side="left")
+            tk.Label(header_frame, text="Opne", font=(T.FONT, 11, "bold"),
+                     fg="#ffffff", bg=T.PRIMARY).pack(side="left")
+            tk.Label(header_frame, text="맞춤법 검사", font=(T.FONT, 10),
+                     fg=T.PRIMARY_SOFT, bg=T.PRIMARY).pack(side="left", padx=(8, 0))
+            tk.Label(header_frame, text=f"{len(errs)}건", font=(T.FONT, 8, "bold"),
+                     fg=T.DANGER_TEXT, bg=T.CARD, padx=7, pady=1).pack(side="left", padx=(10, 0))
 
-            close_btn = tk.Label(header_frame, text="✕", font=("Malgun Gothic", 10, "bold"), fg=text_gray, bg=bg_main, cursor="hand2")
+            close_btn = tk.Label(header_frame, text="✕", font=(T.FONT, 11), fg=T.PRIMARY_SOFT,
+                                 bg=T.PRIMARY, cursor="hand2", padx=4)
             close_btn.pack(side="right")
             close_btn.bind("<Button-1>", lambda e: self.close_card())
+            close_btn.bind("<Enter>", lambda e: close_btn.config(fg="#ffffff"))
+            close_btn.bind("<Leave>", lambda e: close_btn.config(fg=T.PRIMARY_SOFT))
 
-            # ── 오류 항목 목록 (최대 5개) ──
-            errs = display_result.get("errors", [])
+            main_frame = tk.Frame(outer, bg=T.POPUP_BG, padx=16, pady=12)
+            main_frame.pack(fill="both", expand=True)
+
+            # ── 오류 항목 목록 (최대 5개): 하늘색 바탕 위 흰 카드 ──
             for err in errs[:5]:
-                item_frame = tk.Frame(main_frame, bg=bg_card, padx=10, pady=8, highlightbackground="#334155", highlightthickness=1)
-                item_frame.pack(fill="x", pady=4)
+                item_frame = tk.Frame(main_frame, bg=T.CARD, padx=10, pady=8,
+                                      highlightbackground=T.BORDER_STRONG, highlightthickness=1)
+                item_frame.pack(fill="x", pady=3)
 
-                line1 = tk.Frame(item_frame, bg=bg_card)
+                line1 = tk.Frame(item_frame, bg=T.CARD)
                 line1.pack(fill="x")
 
-                lbl_wrong = tk.Label(line1, text=f"• {err.get('wrong', '')}", font=("Malgun Gothic", 10, "bold"), fg=text_red, bg=bg_card)
-                lbl_wrong.pack(side="left")
-
-                lbl_arrow = tk.Label(line1, text=" ➔ ", font=("Malgun Gothic", 10), fg=text_gray, bg=bg_card)
-                lbl_arrow.pack(side="left")
-
-                lbl_fixed = tk.Label(line1, text=err.get('fixed', err.get('correct', '')), font=("Malgun Gothic", 10, "bold"), fg=text_green, bg=bg_card)
-                lbl_fixed.pack(side="left")
+                # 틀린 말(빨간 칩) → 고친 말(초록 칩)
+                tk.Label(line1, text=err.get('wrong', ''), font=(T.FONT, 10, "bold", "overstrike"),
+                         fg=T.DANGER_TEXT, bg=T.DANGER_SOFT, padx=6, pady=1).pack(side="left")
+                tk.Label(line1, text="→", font=(T.FONT, 10), fg=T.TEXT_FAINT,
+                         bg=T.CARD, padx=6).pack(side="left")
+                tk.Label(line1, text=err.get('fixed', err.get('correct', '')), font=(T.FONT, 10, "bold"),
+                         fg=T.SUCCESS_TEXT, bg=T.SUCCESS_SOFT, padx=6, pady=1).pack(side="left")
 
                 # 사유
                 reason = err.get("reason", err.get("msg", ""))
                 if reason:
-                    lbl_reason = tk.Label(
-                        item_frame, text=f"  사유: {reason}", font=("Malgun Gothic", 8), fg=text_gray, bg=bg_card, wraplength=380, justify="left"
-                    )
-                    lbl_reason.pack(anchor="w", pady=(2, 0))
+                    tk.Label(
+                        item_frame, text=reason, font=(T.FONT, 8), fg=T.TEXT_MUTED, bg=T.CARD,
+                        wraplength=400, justify="left"
+                    ).pack(anchor="w", pady=(5, 0))
 
-            # ── 교정된 전체 문장 미리보기 (HWP 스타일 빨간 밑줄) ──
-            preview_frame = tk.Frame(main_frame, bg=bg_main, pady=6)
+            # ── 원문 미리보기 (HWP 스타일 빨간 밑줄) ──
+            preview_frame = tk.Frame(main_frame, bg=T.POPUP_BG, pady=6)
             preview_frame.pack(fill="x")
-            lbl_preview_title = tk.Label(preview_frame, text="교정된 전체 문장:", font=("Malgun Gothic", 8, "bold"), fg=text_gray, bg=bg_main)
-            lbl_preview_title.pack(anchor="w")
+            tk.Label(preview_frame, text="원문", font=(T.FONT, 8, "bold"), fg=T.POPUP_HEADER_TEXT,
+                     bg=T.POPUP_BG).pack(anchor="w")
 
             # 원문을 Text 위젯에 넣고, 오류 단어에 빨간 밑줄 태그 적용
             original_text = display_result.get("original", "")
-            txt_widget = tk.Text(preview_frame, height=2, wrap="word", font=("Malgun Gothic", 10),
-                                 bg="#1a1a2e", fg=text_white, relief="flat", borderwidth=0,
-                                 insertbackground=text_white, padx=6, pady=4)
-            txt_widget.pack(fill="x", padx=4, pady=(4, 0))
+            txt_widget = tk.Text(preview_frame, width=46, height=min(5, max(2, len(original_text) // 34 + 1)), wrap="word", font=(T.FONT, 10),
+                                 bg=T.CARD, fg=T.TEXT, relief="flat", borderwidth=0,
+                                 highlightbackground=T.BORDER_STRONG, highlightthickness=1,
+                                 insertbackground=T.TEXT, padx=8, pady=5)
+            txt_widget.pack(fill="x", pady=(4, 0))
             txt_widget.insert("1.0", original_text)
 
             # 빨간 밑줄 태그 (HWP 스타일)
-            txt_widget.tag_configure("spell_error", foreground="#ff6b6b", underline=True)
+            txt_widget.tag_configure("spell_error", foreground=T.DANGER, underline=True)
             for err in errs:
                 wrong = err.get("wrong", "")
                 if not wrong:
@@ -219,39 +220,30 @@ class FloatingLinterUI:
             # 교정안 미리보기 (밑에 작게)
             corrected_text = display_result.get("corrected", "")
             if corrected_text and corrected_text != original_text:
-                lbl_corrected = tk.Label(
-                    preview_frame, text=f'→ "{corrected_text}"', font=("Malgun Gothic", 9), fg=text_green, bg=bg_main, wraplength=380, justify="left"
-                )
-                lbl_corrected.pack(anchor="w", padx=4, pady=(4, 0))
+                tk.Label(preview_frame, text="교정안", font=(T.FONT, 8, "bold"), fg=T.POPUP_HEADER_TEXT,
+                         bg=T.POPUP_BG).pack(anchor="w", pady=(8, 0))
+                tk.Label(
+                    preview_frame, text=corrected_text, font=(T.FONT, 10), fg=T.SUCCESS_TEXT,
+                    bg=T.SUCCESS_SOFT, wraplength=400, justify="left", anchor="w", padx=8, pady=5
+                ).pack(fill="x", pady=(4, 0))
 
             # ── 하단 액션 버튼 바 ──
-            btn_frame = tk.Frame(main_frame, bg=bg_main, pady=4)
-            btn_frame.pack(fill="x", pady=(8, 0))
+            tk.Frame(main_frame, bg=T.BORDER_STRONG, height=1).pack(fill="x", pady=(10, 0))
+            btn_frame = tk.Frame(main_frame, bg=T.POPUP_BG)
+            btn_frame.pack(fill="x", pady=(10, 0))
 
-            apply_btn = tk.Button(
-                btn_frame, text="✔ 교정안 적용 (Tab)", font=("Malgun Gothic", 9, "bold"),
-                bg="#4f46e5", fg="#ffffff", activebackground="#4338ca", activeforeground="#ffffff",
-                relief="flat", padx=10, pady=4, cursor="hand2", command=self._apply_correction
-            )
-            apply_btn.pack(side="left", padx=(0, 6))
+            T.make_button(btn_frame, text="적용  Tab", command=self._apply_correction,
+                          padx=12, pady=5).pack(side="left", padx=(0, 6))
 
-            # 첫 번째 오류 단어 사전에 추가 버튼
+            # 첫 번째 오류 단어 사전에 추가 버튼 (하늘색 바탕 위에서 보이도록 흰 버튼)
             first_wrong = errs[0].get("wrong") if errs else None
             if first_wrong:
-                vocab_btn = tk.Button(
-                    btn_frame, text=f"➕ '{first_wrong}' 사전등록 (A)", font=("Malgun Gothic", 8),
-                    bg="#334155", fg="#f1f5f9", activebackground="#475569", activeforeground="#ffffff",
-                    relief="flat", padx=8, pady=4, cursor="hand2",
-                    command=lambda: self._add_vocabulary(first_wrong)
-                )
-                vocab_btn.pack(side="left")
+                T.make_button(btn_frame, text=f"'{first_wrong}' 사전 등록  A", kind="secondary",
+                              size=8, bold=False, padx=10, pady=5, bg_override=T.CARD,
+                              command=lambda: self._add_vocabulary(first_wrong)).pack(side="left")
 
-            ignore_btn = tk.Button(
-                btn_frame, text="무시 (Esc)", font=("Malgun Gothic", 8),
-                bg=bg_main, fg=text_gray, activebackground=bg_main, activeforeground=text_white,
-                relief="flat", cursor="hand2", command=self.close_card
-            )
-            ignore_btn.pack(side="right")
+            T.make_button(btn_frame, text="무시  Esc", command=self.close_card, kind="ghost",
+                          size=8, bold=False, padx=8, pady=5, bg_override=T.POPUP_BG).pack(side="right")
 
             # 키 바인딩
             self.window.bind("<Tab>", lambda e: self._apply_correction())
