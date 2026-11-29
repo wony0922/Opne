@@ -18,6 +18,7 @@ from core.memory import SpellingRulesRAG, LongTermMemory
 from core.bareun_speller import BareunSpeller
 from core.tools import ToolRegistry
 from core.korean_rules import KoreanRuleEngine
+from core import morph
 from core.settings import settings
 import config
 
@@ -29,6 +30,34 @@ END_PUNCTUATION = (".", "?", "!")
 
 def _strip_end(s: str) -> str:
     return s.strip().rstrip("".join(END_PUNCTUATION))
+
+
+def _word_diff_errors(before: str, after: str, reason: str) -> list:
+    """두 문장을 어절 단위로 비교해 바뀐 부분을 오류 항목으로 만듦"""
+    import difflib
+    a, b = before.split(), after.split()
+    errors = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes():
+        if op != "equal":
+            wrong, fixed = " ".join(a[i1:i2]), " ".join(b[j1:j2])
+            if wrong and fixed and wrong != fixed:
+                errors.append({"wrong": wrong, "fixed": fixed, "reason": reason})
+    return errors
+
+
+def _keep_words(before: str, after: str, protected: set) -> str:
+    """after에서 바뀐 부분 중, before의 보호 단어(조사 붙은 형태 포함)가 들어간 곳은 before대로 되돌림"""
+    import difflib
+    if not protected:
+        return after
+    a, b = before.split(), after.split()
+    out = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes():
+        if op != "equal" and any(p and p in w for w in a[i1:i2] for p in protected):
+            out.extend(a[i1:i2])
+        else:
+            out.extend(b[j1:j2])
+    return " ".join(out)
 
 
 def _merge_errors(collected: list, new_errors: list) -> None:
@@ -83,19 +112,36 @@ class ProofreaderAgent:
         current_text = sentence
         collected_errors = []
 
-        # ── 0단계: Bareun(바른) 상용 형태소 맞춤법 검사기 1차 선제 검사 ──
-        # 띄어쓰기, 표준어, 조사, 어미 오류를 0.1초 내외로 정밀 검출
-        if self.use_bareun and self.bareun.is_ready:
-            bareun_res = self.bareun.correct_text(original)
-            if not bareun_res.get("_fallback") and bareun_res.get("has_error"):
-                # 바른이 잡은 1차 교정 결과를 바탕으로 규칙 엔진 / LLM 문맥 보완 진행
-                current_text = bareun_res.get("corrected", original)
-                collected_errors = list(bareun_res.get("errors", []))
-
-        # ── 1단계: 내장 지능형 규칙 엔진 선제 검사 ──
+        # ── 0단계: 규칙 엔진 (확실한 오류는 원문에서 먼저 고침 → 바른이 엉뚱하게 바꾸기 전에 처리) ──
         rule_result = KoreanRuleEngine.proofread(current_text)
         current_text = rule_result.get("corrected", current_text)
         _merge_errors(collected_errors, rule_result.get("errors", []))
+
+        # ── 1단계: Bareun(바른) 형태소 맞춤법 API ──
+        # 띄어쓰기, 표준어, 조사, 어미 오류를 0.1초 내외로 정밀 검출
+        bareun_used = False
+        if self.use_bareun and self.bareun.is_ready:
+            bareun_res = self.bareun.correct_text(current_text)
+            if not bareun_res.get("_fallback"):
+                bareun_used = True
+                if bareun_res.get("has_error"):
+                    current_text = bareun_res.get("corrected", current_text)
+                    _merge_errors(collected_errors, bareun_res.get("errors", []))
+                    # 바른 결과에 남은 오류를 규칙으로 한 번 더 확인
+                    rule_result = KoreanRuleEngine.proofread(current_text)
+                    current_text = rule_result.get("corrected", current_text)
+                    _merge_errors(collected_errors, rule_result.get("errors", []))
+
+        # ── 1-1단계: (바른을 못 쓸 때) 로컬 형태소 분석기로 빠진 띄어쓰기 채우기 ──
+        if not bareun_used:
+            spaced = morph.space_insert_only(current_text)
+            # 규칙이 이미 고친 말은 쪼개지 않음 (예: 볼께→볼게를 '볼 게'로 다시 띄우는 것 방지)
+            fixed_words = {w for e in collected_errors for w in str(e.get("fixed", "")).split()}
+            spaced = _keep_words(current_text, spaced, fixed_words)
+            if spaced != current_text:
+                _merge_errors(collected_errors, _word_diff_errors(
+                    current_text, spaced, "띄어 써야 하는 말입니다. (형태소 분석 기반 띄어쓰기)"))
+                current_text = spaced
 
         # ── 2단계: RAG 규정 검색 ──
         relevant_rules = self.rag.retrieve_relevant_rules(current_text)
@@ -106,7 +152,10 @@ class ProofreaderAgent:
 
         # ── 4단계: Transformer (KoGrammar) / LLM (Gemini) 딥러닝 추론 (문맥/어조/동음이의어 보완) ──
         # (토큰 절약) 실시간 타이핑 중 미완성 문장은 LLM을 건너뛰고 바른 + 규칙 엔진 결과만 사용
-        llm_result = (self.llm.proofread(current_text, rag_context=rag_context, user_vocab=user_vocab)
+        # 앞 단계(규칙·바른·띄어쓰기)가 이미 고친 단어는 로컬 모델이 다시 건드리지 못하게 보호
+        protected = {w for e in collected_errors for w in str(e.get("fixed", "")).split()}
+        llm_result = (self.llm.proofread(current_text, rag_context=rag_context, user_vocab=user_vocab,
+                                         protected=protected)
                       if use_llm else None)
 
         if llm_result and llm_result.get("has_error", False):

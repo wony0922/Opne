@@ -159,6 +159,34 @@ class TransformerSpellChecker:
             print(f"[Transformer 추론 오류]: {e}")
             return KoreanRuleEngine.proofread(text)
 
+    def generate_candidates(self, text: str, n: int = 4, num_beams: int = 4,
+                            repetition_penalty: float = 1.0) -> List[str]:
+        """교정 후보 문장 여러 개 생성 (로컬 Evaluator가 이 중에서 고름). 미로딩 시 빈 목록"""
+        if not self.is_loaded or self.model is None or self.tokenizer is None:
+            return []
+        try:
+            import torch
+            with self._lock:
+                tok = self.tokenizer
+                body_ids = tok.encode(text.strip())
+                input_ids = torch.tensor([[tok.bos_token_id] + body_ids + [tok.eos_token_id]])
+                with torch.no_grad():
+                    output_ids = self.model.generate(
+                        input_ids,
+                        max_new_tokens=len(body_ids) + 8,
+                        num_beams=max(num_beams, n),
+                        num_return_sequences=n,
+                        early_stopping=True,
+                        repetition_penalty=repetition_penalty,
+                        eos_token_id=tok.eos_token_id,
+                    )
+                outs = [tok.decode(o, skip_special_tokens=True).strip() for o in output_ids]
+            # 중복 제거 (순서 유지)
+            return list(dict.fromkeys(o for o in outs if o))
+        except Exception as e:
+            print(f"[Transformer 후보 생성 오류]: {e}")
+            return []
+
     def _extract_diff_errors(self, original: str, corrected: str) -> List[Dict]:
         """원문과 교정문의 어절 단위 diff를 비교하여 오타 항목 도출"""
         orig_words = original.split()

@@ -10,7 +10,7 @@ import json
 import requests
 import config
 
-from core import api_usage
+from core import api_usage, local_evaluator
 from core.korean_rules import KoreanRuleEngine
 from core.transformer_model import TransformerSpellChecker
 
@@ -68,7 +68,7 @@ class LLMClient:
         # 키가 있으면 한 번도 호출되지 않으므로 불러오지 않음 (메모리·시작 시간 절약)
         self.transformer_checker = None if config.HAS_CLOUD_LLM else TransformerSpellChecker()
 
-    def proofread(self, text: str, rag_context: str = "", user_vocab: list = None) -> dict:
+    def proofread(self, text: str, rag_context: str = "", user_vocab: list = None, protected=None) -> dict:
         """
         맞춤법/문맥 교정 수행 (트랜스포머 모델 및 LLM/규칙 엔진)
         """
@@ -86,8 +86,8 @@ class LLMClient:
 [검사 대상 텍스트]:\n{text}"""
             return self._call_openai(user_prompt, text)
         elif self.transformer_checker is not None:
-            # 2. API 키가 없으면 로컬 KoGrammar 예비 모델로 추론
-            return self.transformer_checker.proofread(text)
+            # 2. API 키가 없으면 로컬 KoGrammar 후보를 Evaluator로 검사해 통과한 것만 사용
+            return local_evaluator.proofread(self.transformer_checker, text, protected or ())
         else:
             return self._fallback_rule_engine(text)
 

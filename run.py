@@ -27,7 +27,8 @@ REQUIRED_PACKAGES = {
     "dotenv": "python-dotenv>=1.0.0",
     "numpy": "numpy>=1.24.0",
     "torch": "torch>=2.0.0",
-    "transformers": "transformers>=4.30.0"
+    "transformers": "transformers>=4.30.0",
+    "kiwipiepy": "kiwipiepy>=0.25.0",  # 로컬 형태소 분석기 (띄어쓰기·부정어 판별·자연스러움 점수)
 }
 
 MODEL_NAME = "theSOL1/kogrammar-distil"

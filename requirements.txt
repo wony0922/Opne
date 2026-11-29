@@ -7,3 +7,4 @@ torch>=2.0.0
 transformers>=4.30.0
 bareunpy>=2.2.0
 uiautomation>=2.0.0
+kiwipiepy>=0.25.0

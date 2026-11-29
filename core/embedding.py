@@ -12,6 +12,7 @@ import re
 from collections import Counter
 from typing import Dict, List, Optional, Tuple
 from core.preprocessor import TextPreprocessor
+from core import morph
 
 # 띄어 쓴 부정 부사 (예: "안 갈게요", "못 가요")
 _NEGATION_WORDS = {"안", "못"}
@@ -22,6 +23,18 @@ _NEGATION_MORPHEMES = ("않",)
 
 class SemanticValidator:
     """글자 n-gram 벡터의 코사인 유사도 + 핵심 정보(숫자·부정어) 보존 검사기"""
+
+    @classmethod
+    def _negation_changed(cls, original: str, corrected: str) -> bool:
+        """부정 표현 개수가 바뀌었는지. 두 방법(글자 규칙, 형태소 분석)이 모두 '바뀜'이라 할 때만 True.
+        - 글자 규칙은 '안되요→안 돼요'처럼 띄어쓰기만 바뀐 경우를 잘못 셈
+        - 형태소 분석(Kiwi)은 '희안하네'(희+안하네), '않돼'처럼 맞춤법이 틀린 원문을 잘못 셈
+        → 둘 다 동의할 때만 뜻이 뒤집힌 것으로 판단"""
+        simple_changed = cls._negation_count(original) != cls._negation_count(corrected)
+        k_orig, k_corr = morph.negation_count(original), morph.negation_count(corrected)
+        if k_orig is None:
+            return simple_changed
+        return simple_changed and k_orig != k_corr
 
     @staticmethod
     def _negation_count(text: str) -> int:
@@ -35,7 +48,7 @@ class SemanticValidator:
         """교정 과정에서 숫자나 부정 표현이 바뀌었으면 그 이유를, 아니면 None을 반환"""
         if Counter(re.findall(r"\d+", original)) != Counter(re.findall(r"\d+", corrected)):
             return "숫자가 바뀌었습니다"
-        if cls._negation_count(original) != cls._negation_count(corrected):
+        if cls._negation_changed(original, corrected):
             return "부정 표현(안·못·않)이 더해지거나 빠졌습니다"
         return None
 
