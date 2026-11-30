@@ -7,6 +7,7 @@
 - 글로벌 단축키 토글 (ON / OFF 및 즉시 검사)
 """
 
+import os
 import threading
 import time
 from typing import Callable, Optional
@@ -29,12 +30,55 @@ except Exception:
     HAS_UIAUTOMATION = False
 
 
+# 검사하지 않을 프로그램: Opne 자신과 터미널(콘솔).
+# Opne의 로그가 찍히는 콘솔을 읽으면 로그 → 검사 → 새 로그 → 다시 검사로 내용이 계속 중첩됨
+EXCLUDED_PROCESSES = {
+    "windowsterminal.exe", "conhost.exe", "openconsole.exe", "cmd.exe",
+    "powershell.exe", "pwsh.exe", "powershell_ise.exe", "python.exe", "pythonw.exe", "py.exe",
+}
+
+
+def _process_name(pid: int) -> str:
+    """프로세스 ID → 실행 파일 이름 (소문자). 실패하면 빈 문자열"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not h:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(len(buf))
+            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                return os.path.basename(buf.value).lower()
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        pass
+    return ""
+
+
+def is_excluded_window(ctrl) -> bool:
+    """포커스된 창이 Opne 자신이거나 터미널이면 True"""
+    try:
+        pid = ctrl.ProcessId
+    except Exception:
+        return False
+    if pid == os.getpid():
+        return True
+    return _process_name(pid) in EXCLUDED_PROCESSES
+
+
 class WindowsUIAccessibility:
     """Windows UI Automation(접근성 API)을 활용한 현재 포커스 입력창 텍스트 추출기"""
 
     @classmethod
     def get_focused_input_text(cls) -> Optional[str]:
-        """현재 사용자가 커서를 두고 타이핑 중인 창(메모장, 웹브라우저, 카카오톡 등)의 실제 텍스트 추출"""
+        """현재 사용자가 커서를 두고 타이핑 중인 창(메모장, 웹브라우저, 카카오톡 등)의 실제 텍스트 추출.
+        - 읽을 수 없으면 None (키 입력 버퍼로 대체)
+        - Opne 자신·터미널 창이면 "" (검사하지 않음, 키 입력 버퍼도 쓰지 않음)"""
         if not HAS_UIAUTOMATION:
             return None
 
@@ -44,6 +88,8 @@ class WindowsUIAccessibility:
                 ctrl = auto.GetFocusedControl()
                 if not ctrl:
                     return None
+                if is_excluded_window(ctrl):
+                    return ""
 
                 # 1. Value Pattern 시도 (메모장, 일반 텍스트 박스, 카톡 등)
                 val_pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
@@ -249,6 +295,11 @@ class KeyboardPerceptionManager:
             self._deferred_enter_text = None
 
         target_text = ""
+        if ui_text == "":
+            # Opne 자신·터미널 창: 검사하지 않고, 그 창에서 친 키 입력도 버림
+            with self.lock:
+                self.buffer = ""
+            return
         if ui_text:
             new_part = self._unchecked_part(ui_text)
             # 새로 쓴 부분이 여러 줄이면 마지막 줄(커서가 있는 줄)만 검사
@@ -281,7 +332,10 @@ class KeyboardPerceptionManager:
             return
         self._cancel_timer()
         ui_text = WindowsUIAccessibility.get_focused_input_text()
-        if not ui_text:
+        if ui_text == "":
+            print("[단축키 검사 무시] Opne·터미널 창은 검사하지 않습니다.")
+            return
+        if ui_text is None:
             with self.lock:
                 ui_text = HangulAutomata.convert_if_hangul_keystroke(self.buffer.strip())
                 self.buffer = ""

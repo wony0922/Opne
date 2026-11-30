@@ -80,6 +80,8 @@ class SettingsDialog:
         self._check(sec, "복사(Ctrl+C)할 때 자동으로 검사", self.clip_var)
         self.punct_var = tk.BooleanVar(value=cur["ignore_end_punctuation"])
         self._check(sec, "문장 끝 마침표·물음표가 없는 것은 지적하지 않기 (카톡 등 대화용)", self.punct_var)
+        self.chat_var = tk.BooleanVar(value=cur["ignore_chat_style"])
+        self._check(sec, "채팅체는 고치지 않기 (어때여 → 어때요, 하구 → 하고 등)", self.chat_var)
 
         # ── 버튼 ──
         btns = tk.Frame(body, bg=T.BG)
@@ -161,6 +163,7 @@ class SettingsDialog:
         self.llm_var.set(DEFAULTS["llm_mode"])
         self.clip_var.set(DEFAULTS["clipboard_auto_check"])
         self.punct_var.set(DEFAULTS["ignore_end_punctuation"])
+        self.chat_var.set(DEFAULTS["ignore_chat_style"])
         self._sync_enabled()
 
     def _save(self):
@@ -171,6 +174,7 @@ class SettingsDialog:
             llm_mode=self.llm_var.get(),
             clipboard_auto_check=self.clip_var.get(),
             ignore_end_punctuation=self.punct_var.get(),
+            ignore_chat_style=self.chat_var.get(),
         )
         print(f"[설정 저장] {settings.all()}")
         self.win.destroy()

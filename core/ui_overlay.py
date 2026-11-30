@@ -185,6 +185,14 @@ class FloatingLinterUI:
                         wraplength=400, justify="left"
                     ).pack(anchor="w", pady=(5, 0))
 
+                # 국립국어원 한글 맞춤법 근거 조항 (찾은 경우만)
+                norm = err.get("norm")
+                if norm:
+                    tk.Label(
+                        item_frame, text=f"근거 · {norm}", font=(T.FONT, 8), fg=T.PRIMARY_TEXT,
+                        bg=T.PRIMARY_SOFT, wraplength=400, justify="left", anchor="w", padx=6, pady=2
+                    ).pack(fill="x", pady=(5, 0))
+
             # ── 원문 미리보기 (HWP 스타일 빨간 밑줄) ──
             preview_frame = tk.Frame(main_frame, bg=T.POPUP_BG, pady=6)
             preview_frame.pack(fill="x")

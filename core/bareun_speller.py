@@ -69,13 +69,15 @@ class BareunSpeller:
                 fixed = block.get("revised", "")
 
                 # 도움말(사유) 추출
-                reason = ""
+                reason, rule_ref = "", ""
                 revisions = block.get("revisions", [])
                 if revisions:
                     first_rev = revisions[0]
                     help_id = first_rev.get("helpId", "")
                     if help_id and help_id in helps:
                         reason = helps[help_id].get("comment", "")
+                        # 바른이 알려 주는 근거 규정 (예: "한글맞춤법, 제6장 …, 부록, 문장 부호, 마침표")
+                        rule_ref = helps[help_id].get("ruleArticle", "") or ""
 
                 if not reason:
                     reason = "바른(Bareun) 한국어 맞춤법·문법 교정"
@@ -84,7 +86,8 @@ class BareunSpeller:
                     errors.append({
                         "wrong": wrong,
                         "fixed": fixed,
-                        "reason": reason
+                        "reason": reason,
+                        "rule_ref": rule_ref,
                     })
 
             has_error = len(errors) > 0 and corrected_text != text

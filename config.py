@@ -60,6 +60,8 @@ COOLDOWN_SECONDS = float(os.getenv("COOLDOWN_SECONDS", "3"))
 CLIPBOARD_AUTO_CHECK = os.getenv("CLIPBOARD_AUTO_CHECK", "true").lower() == "true"
 # 문장 끝 마침표·물음표·느낌표가 빠진 것은 지적하지 않음 (카톡 등 대화형 입력용)
 IGNORE_END_PUNCTUATION = os.getenv("IGNORE_END_PUNCTUATION", "true").lower() == "true"
+# 채팅체(어때여, 하구, 넘 좋아)를 표준어로만 바꾸는 교정은 지적하지 않음 (기본: 지적함)
+IGNORE_CHAT_STYLE = os.getenv("IGNORE_CHAT_STYLE", "false").lower() == "true"
 
 # RAG & Memory 파일 경로
 RULES_DB_PATH = DATA_DIR / "spelling_rules.json"

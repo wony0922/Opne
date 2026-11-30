@@ -45,6 +45,8 @@ DEFAULTS: Dict[str, Any] = {
     "clipboard_auto_check": config.CLIPBOARD_AUTO_CHECK,
     # 카톡처럼 대화형 입력에서는 문장 끝 마침표를 잘 안 찍으므로, '끝 부호만 붙이는' 지적은 무시
     "ignore_end_punctuation": config.IGNORE_END_PUNCTUATION,
+    # 채팅체(어때여 → 어때요, 하구 → 하고)만 고치는 지적은 무시
+    "ignore_chat_style": config.IGNORE_CHAT_STYLE,
 }
 
 
@@ -59,7 +61,7 @@ def _sanitize(key: str, value: Any) -> Any:
         return min(max(float(value), 0.3), 10.0)
     if key == "cooldown_seconds":
         return min(max(float(value), 0.0), 60.0)
-    if key in ("clipboard_auto_check", "ignore_end_punctuation"):
+    if key in ("clipboard_auto_check", "ignore_end_punctuation", "ignore_chat_style"):
         return bool(value)
     return value
 

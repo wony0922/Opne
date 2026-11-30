@@ -7,6 +7,7 @@
 """
 
 import copy
+import re
 import threading
 from collections import OrderedDict
 from typing import Dict, Any, Optional
@@ -19,7 +20,9 @@ from core.bareun_speller import BareunSpeller
 from core.tools import ToolRegistry
 from core.korean_rules import KoreanRuleEngine
 from core import morph
+from core.kornorms import KorNorms
 from core.settings import settings
+from core.chat_style import is_chat_style_fix
 import config
 
 # 문장 종결로 간주하는 끝 글자 (이 글자로 끝나면 LLM 문맥 검사까지 수행)
@@ -27,6 +30,12 @@ SENTENCE_END_CHARS = (".", "?", "!", "…", "~", "。")
 
 # '문장 끝 부호 빠짐' 지적을 무시할 때 대상이 되는 부호
 END_PUNCTUATION = (".", "?", "!")
+
+# Opne가 콘솔에 출력하는 로그의 표시 (main.py·agents.py의 print 문구)
+OPNE_LOG_PATTERN = re.compile(
+    r"\[(적용 완료|자동 치환 완료|검사 시작|수동 검사 요청|클립보드 감지|사전 등록|API 사용량|Guardrail|건너뜀|"
+    r"검사 통과|오탈자 감지|설정 저장|Transformer|Evaluator)[^\]]*\]|➔"
+)
 
 def _strip_end(s: str) -> str:
     return s.strip().rstrip("".join(END_PUNCTUATION))
@@ -93,6 +102,10 @@ class WatcherAgent:
         if cleaned.lower().startswith(URL_PREFIXES):
             print(f"  [건너뜀] URL로 시작하는 텍스트는 검사하지 않습니다: \"{cleaned[:40]}\"")
             return None
+        # Opne가 콘솔에 찍은 로그(복사해 온 경우 포함)는 검사하지 않음 → 로그가 다시 검사되어 중첩되는 것 방지
+        if OPNE_LOG_PATTERN.search(cleaned):
+            print("  [건너뜀] Opne 로그 문구가 들어 있어 검사하지 않습니다.")
+            return None
         return cleaned
 
 
@@ -146,6 +159,11 @@ class ProofreaderAgent:
         # ── 2단계: RAG 규정 검색 ──
         relevant_rules = self.rag.retrieve_relevant_rules(current_text)
         rag_context = "\n".join([f"- [{r.get('wrong')} -> {r.get('correct')}]: {r.get('rule')}" for r in relevant_rules])
+        # 국립국어원 한글 맞춤법 조항 중 문장 속 단어가 예시로 나오는 것 (Gemini를 부를 때만 사용됨)
+        if use_llm:
+            norms_context = KorNorms.get().context_for(current_text)
+            if norms_context:
+                rag_context = "\n".join(x for x in (rag_context, "[국립국어원 한글 맞춤법]", norms_context) if x)
 
         # ── 3단계: Memory 사용자 사전 목록 확보 ──
         user_vocab = self.memory.data.get("user_vocabulary", [])
@@ -218,6 +236,18 @@ class ValidatorAgent:
             errors, corrected = self._drop_end_punctuation(original, errors, corrected)
             proofread_result["corrected"] = corrected
 
+        # 0-2. (설정) 채팅체를 표준어로만 바꾸는 지적은 무시하고, 교정문에서도 원래 말로 되돌림
+        if settings.get("ignore_chat_style"):
+            kept = []
+            for err in errors:
+                wrong, fixed = err.get("wrong", ""), err.get("fixed", err.get("correct", ""))
+                if wrong and fixed and is_chat_style_fix(wrong, fixed):
+                    corrected = corrected.replace(fixed.strip(), wrong.strip(), 1)
+                    continue
+                kept.append(err)
+            errors = kept
+            proofread_result["corrected"] = corrected
+
         # 1. 사용자 단어장에 등록된 단어는 오류 목록에서 제거 (오탐 방지)
         filtered_errors = []
         for err in errors:
@@ -252,7 +282,19 @@ class ValidatorAgent:
             proofread_result["is_semantically_safe"] = False
             proofread_result["has_error"] = False
             print(f"  [Guardrail] 교정 보류: {critical}")
+            return proofread_result
 
+        # 4. [06강 RAG] 오류마다 국립국어원 한글 맞춤법 근거 조항을 찾아 붙임 (팝업 '근거' 줄에 표시)
+        norms = KorNorms.get()
+        #    뜻이 헷갈리는 말(결재/결제 등)은 조항보다 우리말샘 뜻풀이가 더 직접적인 근거라 먼저 씀
+        for err in proofread_result["errors"]:
+            meaning = norms.meaning_label(err)
+            if meaning:
+                err["norm"] = meaning
+            elif norms.ready:
+                article = norms.for_error(err)
+                if article:
+                    err["norm"] = norms.label(article)
         return proofread_result
 
 
@@ -315,7 +357,7 @@ class MultiAgentOrchestrator:
         # 사용자 단어장이 바뀌면 결과도 달라지므로 캐시 키에 포함
         # 사용자 단어장·'끝 부호 무시' 설정이 바뀌면 결과도 달라지므로 캐시 키에 포함
         vocab_key = (tuple(self.memory.data.get("user_vocabulary", [])),
-                     settings.get("ignore_end_punctuation"))
+                     settings.get("ignore_end_punctuation"), settings.get("ignore_chat_style"))
 
         # LLM까지 돌린 결과가 있으면 그게 더 정확하므로 우선 재사용
         for key in ((target, True, vocab_key), (target, use_llm, vocab_key)):

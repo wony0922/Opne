@@ -48,7 +48,12 @@ class TransformerSpellChecker:
     ]
     MAX_RETRY = 2  # 모델 1개당 최대 재시도 횟수
 
+    # 코랩에서 파인튜닝한 모델을 이 폴더에 넣으면 그 모델을 먼저 씀 (없으면 기존 모델)
+    FINETUNED_DIR = Path(__file__).resolve().parent.parent / "models" / "opne-kogrammar-ft"
+
     def __init__(self, model_name: str = "theSOL1/kogrammar-distil"):
+        if (self.FINETUNED_DIR / "config.json").exists():
+            model_name = str(self.FINETUNED_DIR)
         self.model_name = model_name
         self.tokenizer = None
         self.model = None
@@ -72,6 +77,8 @@ class TransformerSpellChecker:
         for candidate in candidates:
             for attempt in range(1, self.MAX_RETRY + 2):
                 try:
+                    if attempt > 1 and Path(candidate).exists():
+                        break  # 내 컴퓨터의 파인튜닝 모델 폴더는 지우지 않고 다음 후보로
                     if attempt > 1:
                         print(
                             f"[*] [Transformer] 재시도 {attempt-1}/{self.MAX_RETRY}회 "

@@ -20,3 +20,11 @@ env/
 
 # 대시보드 [설정]에서 저장한 개인 설정
 data/user_settings.json
+
+# 국립국어원 어문 규범 원문 (tools/fetch_kornorms.py로 각자 내려받음, 이용 조건 미확인으로 공개 저장소에 올리지 않음)
+data/kornorms/
+
+# 국립국어원 모두의 말뭉치 원자료 (이용 약정상 재배포 금지)
+data/corpus/
+# 코랩에서 파인튜닝한 모델 (용량이 크고 말뭉치로 학습한 결과라 올리지 않음)
+models/
