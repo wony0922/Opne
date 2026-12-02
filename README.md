@@ -100,6 +100,13 @@ flowchart TD
 
 ---
 
+## 📑 발표 자료
+
+- [Opne_발표.pdf](docs/Opne_발표.pdf) (브라우저에서 바로 보기)
+- [Opne_발표.pptx](docs/Opne_발표.pptx) (시연 영상 포함 원본, 내려받아 PowerPoint로 열기)
+
+---
+
 ## ⌨️ 단축키 안내
 
 | 단축키 | 기능 설명 |
