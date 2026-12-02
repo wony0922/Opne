@@ -29,6 +29,8 @@ REQUIRED_PACKAGES = {
     "torch": "torch>=2.0.0",
     "transformers": "transformers>=4.30.0",
     "kiwipiepy": "kiwipiepy>=0.25.0",  # 로컬 형태소 분석기 (띄어쓰기·부정어 판별·자연스러움 점수)
+    "bareunpy": "bareunpy>=2.2.0",      # 바른 맞춤법 API
+    "uiautomation": "uiautomation>=2.0.0",  # 입력창 글자 읽기·교정 적용 (Windows)
 }
 
 MODEL_NAME = "theSOL1/kogrammar-distil"
@@ -134,9 +136,10 @@ def run_app():
     print("  [단축키 안내]")
     print("  • [Ctrl + Shift + S] : 실시간 감지 ON / OFF 토글")
     print("  • [Ctrl + Alt + C]   : 클립보드 텍스트 즉시 검사")
-    print("  • [Tab]              : 검사 팝업에서 교정안 클립보드 복사")
-    print("  • [A]                : 신조어/전문용어 사용자 사전 등록")
-    print("  • [Esc]              : 팝업 닫기")
+    print("  • [Ctrl + Alt + Space]: 지금 입력창 전체 즉시 검사")
+    print("  • [Tab]              : 검사 팝업이 떠 있을 때 교정안으로 바로 고치기")
+    print("  • [Esc]              : 팝업 닫기 (무시)")
+    print("  • 단어장 등록은 팝업의 '단어장 등록' 버튼 클릭")
     print("="*68)
     print("\n  >> 실시간 모니터링이 시작되었습니다. 글을 작성해 보세요! <<\n")
 
@@ -149,10 +152,13 @@ def run_app():
         sys.exit(0)
 
 if __name__ == "__main__":
+    if "--local" in sys.argv:
+        # 테스트용: 바른·Gemini 없이 로컬 엔진만으로 실행 (python run.py --local)
+        os.environ["OPNE_LOCAL_ONLY"] = "true"
     check_and_install_dependencies()
     ensure_env_file()
     import config
-    if config.HAS_CLOUD_LLM:
+    if config.HAS_CLOUD_LLM and not config.LOCAL_ONLY:
         # API 키가 있으면 로컬 예비 모델(KoGrammar)은 쓰이지 않으므로 다운로드 생략
         print("\n[2/3] API 키가 있어 로컬 예비 모델(KoGrammar) 다운로드를 건너뜁니다.")
     else:

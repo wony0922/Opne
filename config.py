@@ -42,9 +42,8 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 HOTKEY_TOGGLE = "<ctrl>+<shift>+s"       # 실시간 감지 ON / OFF 토글
 HOTKEY_INSPECT = "<ctrl>+<alt>+c"       # 선택된 텍스트 즉시 검사
 HOTKEY_INSPECT_FIELD = "<ctrl>+<alt>+<space>" # 현재 입력창 전체 즉시 검사
-HOTKEY_APPLY = "Tab"                    # 교정안 즉시 적용
+HOTKEY_APPLY = "Tab"                    # 교정안 즉시 적용 (팝업이 떠 있을 때만, 단어장 등록은 팝업 버튼 클릭)
 HOTKEY_IGNORE = "Escape"                # 팝업 닫기 / 무시
-HOTKEY_ADD_DICT = "a"                   # 사용자 사전에 추가
 
 # 타이핑 감지 설정
 DEBOUNCE_SECONDS = float(os.getenv("DEBOUNCE_SECONDS", "1.5"))  # 타이핑 멈춤 감지 시간
@@ -60,6 +59,9 @@ COOLDOWN_SECONDS = float(os.getenv("COOLDOWN_SECONDS", "3"))
 CLIPBOARD_AUTO_CHECK = os.getenv("CLIPBOARD_AUTO_CHECK", "true").lower() == "true"
 # 문장 끝 마침표·물음표·느낌표가 빠진 것은 지적하지 않음 (카톡 등 대화형 입력용)
 IGNORE_END_PUNCTUATION = os.getenv("IGNORE_END_PUNCTUATION", "true").lower() == "true"
+# 로컬 전용 모드(테스트용): 바른·Gemini를 부르지 않고 규칙 엔진 + Kiwi + 로컬 KoGrammar만 사용
+# (설정 창에서 바로 켜고 끌 수 있고, python run.py --local 로 실행하면 이번 실행에만 켜짐)
+LOCAL_ONLY = os.getenv("OPNE_LOCAL_ONLY", "false").lower() == "true"
 # 채팅체(어때여, 하구, 넘 좋아)를 표준어로만 바꾸는 교정은 지적하지 않음 (기본: 지적함)
 IGNORE_CHAT_STYLE = os.getenv("IGNORE_CHAT_STYLE", "false").lower() == "true"
 

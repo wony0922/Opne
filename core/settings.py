@@ -47,6 +47,9 @@ DEFAULTS: Dict[str, Any] = {
     "ignore_end_punctuation": config.IGNORE_END_PUNCTUATION,
     # 채팅체(어때여 → 어때요, 하구 → 하고)만 고치는 지적은 무시
     "ignore_chat_style": config.IGNORE_CHAT_STYLE,
+    # 테스트용: 바른·Gemini 없이 로컬 엔진만 사용
+    # (python run.py --local 은 아래 '이번 실행에만' 값으로 켜지므로 저장된 설정을 바꾸지 않음)
+    "local_only": False,
 }
 
 
@@ -61,7 +64,7 @@ def _sanitize(key: str, value: Any) -> Any:
         return min(max(float(value), 0.3), 10.0)
     if key == "cooldown_seconds":
         return min(max(float(value), 0.0), 60.0)
-    if key in ("clipboard_auto_check", "ignore_end_punctuation", "ignore_chat_style"):
+    if key in ("clipboard_auto_check", "ignore_end_punctuation", "ignore_chat_style", "local_only"):
         return bool(value)
     return value
 
@@ -70,8 +73,12 @@ class Settings:
     def __init__(self, path=None):
         self.path = path or (config.DATA_DIR / "user_settings.json")
         self._lock = threading.Lock()
-        self._values: Dict[str, Any] = dict(DEFAULTS)
+        self._values: Dict[str, Any] = dict(DEFAULTS)  # 파일에 저장되는 값
+        # 이번 실행에만 쓰는 값 (파일에 저장하지 않음). 예: python run.py --local
+        self._session: Dict[str, Any] = {}
         self._load()
+        if config.LOCAL_ONLY:
+            self._session["local_only"] = True
 
     def _load(self):
         try:
@@ -88,18 +95,24 @@ class Settings:
 
     def get(self, key: str) -> Any:
         with self._lock:
-            value = self._values.get(key, DEFAULTS.get(key))
+            value = self._session.get(key, self._values.get(key, DEFAULTS.get(key)))
             return list(value) if isinstance(value, list) else value
 
     def all(self) -> Dict[str, Any]:
         with self._lock:
-            return dict(self._values)
+            return {**self._values, **self._session}
 
     def update(self, **changes) -> None:
         with self._lock:
             for k, v in changes.items():
-                if k in DEFAULTS:
-                    self._values[k] = _sanitize(k, v)
+                if k not in DEFAULTS:
+                    continue
+                v = _sanitize(k, v)
+                if k in self._session:
+                    if v == self._session[k]:
+                        continue  # 이번 실행에만 켠 값은 그대로 두고 저장하지 않음
+                    del self._session[k]  # 사용자가 설정 창에서 직접 바꿈 → 저장값으로 반영
+                self._values[k] = v
             data = dict(self._values)
         try:
             self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

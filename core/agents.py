@@ -12,7 +12,7 @@ import threading
 from collections import OrderedDict
 from typing import Dict, Any, Optional
 from core import api_usage
-from core.preprocessor import TextPreprocessor
+from core.preprocessor import TextPreprocessor, keep_words
 from core.embedding import SemanticValidator
 from core.llm_client import LLMClient
 from core.memory import SpellingRulesRAG, LongTermMemory
@@ -54,19 +54,7 @@ def _word_diff_errors(before: str, after: str, reason: str) -> list:
     return errors
 
 
-def _keep_words(before: str, after: str, protected: set) -> str:
-    """after에서 바뀐 부분 중, before의 보호 단어(조사 붙은 형태 포함)가 들어간 곳은 before대로 되돌림"""
-    import difflib
-    if not protected:
-        return after
-    a, b = before.split(), after.split()
-    out = []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes():
-        if op != "equal" and any(p and p in w for w in a[i1:i2] for p in protected):
-            out.extend(a[i1:i2])
-        else:
-            out.extend(b[j1:j2])
-    return " ".join(out)
+_keep_words = keep_words  # after에서 보호 단어가 들어간 부분은 before대로 되돌림 (core/preprocessor.py)
 
 
 def _merge_errors(collected: list, new_errors: list) -> None:
@@ -133,7 +121,7 @@ class ProofreaderAgent:
         # ── 1단계: Bareun(바른) 형태소 맞춤법 API ──
         # 띄어쓰기, 표준어, 조사, 어미 오류를 0.1초 내외로 정밀 검출
         bareun_used = False
-        if self.use_bareun and self.bareun.is_ready:
+        if self.use_bareun and self.bareun.is_ready and not settings.get("local_only"):
             bareun_res = self.bareun.correct_text(current_text)
             if not bareun_res.get("_fallback"):
                 bareun_used = True
@@ -249,12 +237,17 @@ class ValidatorAgent:
             proofread_result["corrected"] = corrected
 
         # 1. 사용자 단어장에 등록된 단어는 오류 목록에서 제거 (오탐 방지)
-        filtered_errors = []
+        #    교정문에서도 원래 말로 되돌려야 Tab으로 적용할 때 등록 단어가 바뀌지 않음
+        filtered_errors, known = [], set()
         for err in errors:
             wrong_word = err.get("wrong", "")
             if self.memory.is_known_user_word(wrong_word):
+                known.add(wrong_word.strip())
                 continue
             filtered_errors.append(err)
+        if known:
+            corrected = keep_words(original, corrected, known)
+            proofread_result["corrected"] = corrected
 
         if not filtered_errors or corrected.strip() == original.strip():
             return {"has_error": False, "original": original, "corrected": original, "errors": []}
@@ -354,10 +347,10 @@ class MultiAgentOrchestrator:
             return None
 
         use_llm = self._should_use_llm(target, is_final)
-        # 사용자 단어장이 바뀌면 결과도 달라지므로 캐시 키에 포함
-        # 사용자 단어장·'끝 부호 무시' 설정이 바뀌면 결과도 달라지므로 캐시 키에 포함
+        # 사용자 단어장·'끝 부호 무시'·'채팅체'·'로컬 전용' 설정이 바뀌면 결과도 달라지므로 캐시 키에 포함
         vocab_key = (tuple(self.memory.data.get("user_vocabulary", [])),
-                     settings.get("ignore_end_punctuation"), settings.get("ignore_chat_style"))
+                     settings.get("ignore_end_punctuation"), settings.get("ignore_chat_style"),
+                     settings.get("local_only"))
 
         # LLM까지 돌린 결과가 있으면 그게 더 정확하므로 우선 재사용
         for key in ((target, True, vocab_key), (target, use_llm, vocab_key)):

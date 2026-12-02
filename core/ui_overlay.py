@@ -11,21 +11,21 @@ import tkinter as tk
 from typing import Dict, Any, Callable, Optional
 
 from core import ui_theme as T
+from core.preprocessor import keep_words
 
 class FloatingLinterUI:
     """코드 에디터 스타일의 플로팅 린터 UI"""
-    def __init__(self, on_apply: Callable[[str], None], on_add_vocab: Callable[[str], None]):
+    def __init__(self, on_apply: Callable[[], None], on_add_vocab: Callable[[str], None]):
         self.on_apply = on_apply
         self.on_add_vocab = on_add_vocab
         self.root: Optional[tk.Tk] = None
         self.window: Optional[tk.Toplevel] = None
         self.toast: Optional[tk.Toplevel] = None
         self.current_result: Optional[Dict[str, Any]] = None
+        self.card_open = False
         self.is_ready = False
-        # Esc 무시 플래그: True이면 동일 오류로 팝업을 다시 띄우지 않음
-        self.popup_ignored: bool = False
-        # 마지막 오류 목록 (변경 감지용)
-        self.last_error_keys: Optional[list] = None
+        # Esc로 무시한 오류들 (wrong, fixed). 새 검사 결과가 이 안에 다 들어 있으면 팝업을 다시 띄우지 않음
+        self._dismissed_keys: set = set()
         # 같은 문장 내에서 무시된 오류 단어 집합
         self.ignored_errors: set = set()
         # 현재 문장(원문) 추적, 문장이 바뀔 때 무시 목록 초기화
@@ -84,42 +84,62 @@ class FloatingLinterUI:
             return
         if not result.get("has_error", False):
             return
-        errors = result.get("errors", [])
-        if not errors:
+        if not result.get("errors"):
             return
+        # 검사 스레드에서 불리므로, 팝업 상태(current_result·card_open 등)는 Tk 스레드에서만 읽고 바꿈
+        self.root.after(0, lambda: self._show_card(result))
+
+    def _show_card(self, result: Dict[str, Any]):
+        """(Tk 스레드) 앞 팝업과 합치기 → 무시한 오류 거르기 → 카드 그리기"""
+        # ── 앞 문장 팝업을 아직 적용(Tab)·무시(Esc)하지 않았다면 함께 보여 줌 ──
+        # 짧은 문장을 연달아 쓰면 앞 팝업이 바로 덮여 사라지던 문제 → 문장별로 모아 두고 Tab 한 번에 모두 적용
+        result = self._merge_with_open_card(result)
+        errors = result["errors"]
 
         # ── 문장 변경 감지 → 무시 목록 초기화 ──
         sentence = result.get("original", "")
         if sentence != self.last_sentence:
             self.last_sentence = sentence
             self.ignored_errors.clear()
-            self.popup_ignored = False
-            self.last_error_keys = None
 
         # ── 같은 문장 내에서 Esc 로 무시된 오류 필터링 및 빈 오류(유령 오류) 제거 ──
-        filtered_errors = []
-        for e in errors:
-            wrong = e.get("wrong", "").strip()
-            fixed = e.get("fixed", e.get("correct", "")).strip()
-            # 빈 단어이거나 변한 게 없는 유령 오류는 팝업 대상에서 제외
-            if not wrong or not fixed or wrong == fixed:
-                continue
-            if wrong in self.ignored_errors:
-                continue
-            filtered_errors.append(e)
+        # 무시한 오류는 목록에서만 빼면 Tab으로 적용할 때 그대로 바뀌므로, 문장별 교정문에서도 원래대로 되돌림
+        parts = []
+        for part in result["parts"]:
+            kept, dropped = [], set()
+            for e in part["errors"]:
+                wrong = e.get("wrong", "").strip()
+                fixed = e.get("fixed", e.get("correct", "")).strip()
+                # 빈 단어이거나 변한 게 없는 유령 오류는 팝업 대상에서 제외
+                if not wrong or not fixed or wrong == fixed:
+                    continue
+                if wrong in self.ignored_errors:
+                    dropped.add(wrong)
+                    continue
+                kept.append(e)
+            corrected = part["corrected"]
+            if not kept:
+                corrected = part["original"]
+            elif dropped:
+                corrected = keep_words(part["original"], corrected, dropped)
+            parts.append({**part, "errors": kept, "corrected": corrected})
 
+        filtered_errors = [e for p in parts for e in p["errors"]]
         if not filtered_errors:
             return  # 유효한 오류가 없거나 모두 무시됨
 
-        # 새로운 오류인지 확인 (같은 오류 반복 팝업 방지)
-        new_error_keys = sorted([e.get("wrong", "") for e in filtered_errors])
-        if self.popup_ignored and self.last_error_keys == new_error_keys:
+        # Esc로 무시한 오류만 다시 나온 경우 팝업을 다시 띄우지 않음 (새 오류가 섞여 있으면 띄움)
+        new_error_keys = {(e.get("wrong", "").strip(), e.get("fixed", e.get("correct", "")).strip())
+                          for e in filtered_errors}
+        if new_error_keys <= self._dismissed_keys:
             return
-        self.last_error_keys = new_error_keys
+        self._dismissed_keys = set()
 
         # 필터링된 결과로 교체
         display_result = dict(result)
+        display_result["parts"] = parts
         display_result["errors"] = filtered_errors
+        display_result["corrected"] = " ".join(p["corrected"] for p in parts)
         self.current_result = display_result
 
         def _render_card():
@@ -127,6 +147,7 @@ class FloatingLinterUI:
                 self.window.destroy()
 
             self.window = tk.Toplevel(self.root)
+            self.card_open = True  # 팝업이 떠 있는 동안 Tab·Esc를 다른 프로그램에 넘기지 않음 (perception)
             self.window.title("Opne - 실시간 맞춤법 안내")
             self.window.overrideredirect(True)
             self.window.attributes("-topmost", True)
@@ -244,21 +265,17 @@ class FloatingLinterUI:
                           padx=12, pady=5).pack(side="left", padx=(0, 6))
 
             # 첫 번째 오류 단어 사전에 추가 버튼 (하늘색 바탕 위에서 보이도록 흰 버튼)
+            # 팝업은 입력 중인 창의 포커스를 뺏지 않도록 키보드 포커스를 받지 않으므로, 단축키 없이 클릭으로만 등록
             first_wrong = errs[0].get("wrong") if errs else None
             if first_wrong:
-                T.make_button(btn_frame, text=f"'{first_wrong}' 사전 등록  A", kind="secondary",
+                T.make_button(btn_frame, text=f"'{first_wrong}' 단어장 등록", kind="secondary",
                               size=8, bold=False, padx=10, pady=5, bg_override=T.CARD,
                               command=lambda: self._add_vocabulary(first_wrong)).pack(side="left")
 
             T.make_button(btn_frame, text="무시  Esc", command=self.close_card, kind="ghost",
                           size=8, bold=False, padx=8, pady=5, bg_override=T.POPUP_BG).pack(side="right")
 
-            # 키 바인딩
-            self.window.bind("<Tab>", lambda e: self._apply_correction())
-            self.window.bind("<Escape>", lambda e: self.close_card())
-            if first_wrong:
-                self.window.bind("<a>", lambda e: self._add_vocabulary(first_wrong))
-                self.window.bind("<A>", lambda e: self._add_vocabulary(first_wrong))
+            # Tab·Esc는 팝업이 포커스를 받지 않으므로 core/perception.py의 전역 키 훅에서 처리
 
             # 창 위치 (화면 우측 하단 작업표시줄 위)
             self.window.update_idletasks()
@@ -282,20 +299,49 @@ class FloatingLinterUI:
             except Exception:
                 pass
 
-        self.root.after(0, _render_card)
+        _render_card()
 
-    def close_card(self):
-        """팝업 닫기 + 현재 오류를 무시 목록에 추가"""
+    def _merge_with_open_card(self, result: Dict[str, Any]) -> Dict[str, Any]:
+        """새 검사 결과에, 팝업에 떠 있지만 아직 처리하지 않은 앞 문장들을 합침.
+        parts: [{'original', 'corrected', 'errors'}] — Tab을 누르면 문장마다 따로 찾아 교정"""
+        new_part = {"original": result.get("original", "").strip(),
+                    "corrected": result.get("corrected", "").strip(),
+                    "errors": list(result.get("errors", []))}
+        prev = self.current_result if self.card_open else None
+        parts = []
+        if prev:
+            prev_parts = prev.get("parts") or [{"original": prev.get("original", "").strip(),
+                                                "corrected": prev.get("corrected", "").strip(),
+                                                "errors": prev.get("errors", [])}]
+            # 같은 문장을 다시 검사했거나(새 결과에 앞 문장이 포함됨) 하면 새 결과로 대체
+            parts = [p for p in prev_parts
+                     if p["original"] and p["original"] != new_part["original"]
+                     and p["original"] not in new_part["original"]]
+        parts.append(new_part)
+        merged = dict(result)
+        merged["parts"] = parts
+        merged["original"] = " ".join(p["original"] for p in parts)
+        merged["corrected"] = " ".join(p["corrected"] for p in parts)
+        merged["errors"] = [e for p in parts for e in p["errors"]]
+        return merged
+
+    def close_card(self, ignore: bool = True):
+        """팝업 닫기. ignore=True(Esc·✕·무시)면 지금 오류를 무시 목록에 추가,
+        False(교정 적용·단어장 등록)면 무시 목록을 비우고 새로 시작"""
         def _do_close():
-            # 현재 표시된 오류들을 무시 목록에 추가
-            if self.current_result:
-                for err in self.current_result.get("errors", []):
-                    wrong = err.get("wrong", "")
-                    if wrong:
-                        self.ignored_errors.add(wrong)
+            if not self.card_open:
+                return  # 떠 있는 팝업이 없으면 아무 것도 하지 않음 (예전 팝업 오류가 무시되던 문제)
+            if ignore and self.current_result:
+                errs = self.current_result.get("errors", [])
+                self.ignored_errors.update(e.get("wrong", "").strip() for e in errs if e.get("wrong"))
+                self._dismissed_keys = {(e.get("wrong", "").strip(), e.get("fixed", e.get("correct", "")).strip())
+                                        for e in errs}
+            elif not ignore:
+                self.ignored_errors.clear()
+                self._dismissed_keys = set()
             if self.window and self.window.winfo_exists():
                 self.window.destroy()
-            self.popup_ignored = True
+            self.card_open = False
 
         if self.root:
             self.root.after(0, _do_close)
@@ -303,15 +349,11 @@ class FloatingLinterUI:
             _do_close()
 
     def _apply_correction(self):
+        """[적용] 버튼: Tab 키와 똑같이 입력창의 틀린 부분을 직접 바꿈 (팝업이 포커스를 뺏지 않아 가능)
+        on_apply가 팝업을 닫고 무시 목록도 비움"""
         if self.current_result:
-            corrected = self.current_result.get("corrected", "")
-            self.on_apply(corrected)
-            # 적용 후에는 무시 목록 초기화 (새로운 교정 흐름)
-            self.ignored_errors.clear()
-            self.popup_ignored = False
-            self.last_error_keys = None
-            self.close_card()
+            self.on_apply()
 
     def _add_vocabulary(self, word: str):
         self.on_add_vocab(word)
-        self.close_card()
+        self.close_card(ignore=False)

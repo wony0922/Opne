@@ -83,6 +83,11 @@ class SettingsDialog:
         self.chat_var = tk.BooleanVar(value=cur["ignore_chat_style"])
         self._check(sec, "채팅체는 고치지 않기 (어때여 → 어때요, 하구 → 하고 등)", self.chat_var)
 
+        # ── 5. 테스트용 ──
+        sec = self._section(body, "테스트용", "켜면 API 키가 있어도 바른·Gemini를 부르지 않습니다. 저장 즉시 적용됩니다.")
+        self.local_var = tk.BooleanVar(value=cur["local_only"])
+        self._check(sec, "로컬 전용 모드 (규칙 엔진 + Kiwi + 로컬 KoGrammar만 사용, API 비용 없음)", self.local_var)
+
         # ── 버튼 ──
         btns = tk.Frame(body, bg=T.BG)
         btns.pack(fill="x", pady=(14, 0))
@@ -164,6 +169,7 @@ class SettingsDialog:
         self.clip_var.set(DEFAULTS["clipboard_auto_check"])
         self.punct_var.set(DEFAULTS["ignore_end_punctuation"])
         self.chat_var.set(DEFAULTS["ignore_chat_style"])
+        self.local_var.set(DEFAULTS["local_only"])
         self._sync_enabled()
 
     def _save(self):
@@ -175,6 +181,7 @@ class SettingsDialog:
             clipboard_auto_check=self.clip_var.get(),
             ignore_end_punctuation=self.punct_var.get(),
             ignore_chat_style=self.chat_var.get(),
+            local_only=self.local_var.get(),
         )
         print(f"[설정 저장] {settings.all()}")
         self.win.destroy()

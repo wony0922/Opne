@@ -7,6 +7,7 @@
 - 글로벌 단축키 토글 (ON / OFF 및 즉시 검사)
 """
 
+import ctypes
 import os
 import threading
 import time
@@ -119,8 +120,11 @@ class KeyboardPerceptionManager:
                  on_text_ready: Callable[[str, bool], None],
                  on_toggle_status: Callable[[bool], None], 
                  on_escape_pressed: Optional[Callable[[], None]] = None, 
-                 on_tab_pressed: Optional[Callable[[], None]] = None):
+                 on_tab_pressed: Optional[Callable[[], None]] = None,
+                 is_card_open: Optional[Callable[[], bool]] = None):
         self.on_text_ready = on_text_ready
+        # 교정 팝업이 떠 있는지 (떠 있는 동안 Tab·Esc는 Opne만 받고 다른 프로그램엔 넘기지 않음)
+        self.is_card_open = is_card_open or (lambda: False)
         self.on_toggle_status = on_toggle_status
         self.on_escape_pressed = on_escape_pressed
         self.on_tab_pressed = on_tab_pressed
@@ -143,10 +147,30 @@ class KeyboardPerceptionManager:
     def start(self):
         """키보드 리스너 시작"""
         self.listener = keyboard.Listener(
-            on_press=self._on_press
+            on_press=self._on_press,
+            win32_event_filter=self._win32_filter,
         )
         self.listener.daemon = True
         self.listener.start()
+
+    _VK_TAB, _VK_ESC = 0x09, 0x1B
+    _WM_KEYDOWN, _WM_KEYUP = 0x0100, 0x0101
+
+    def _win32_filter(self, msg, data):
+        """팝업이 떠 있을 때 Tab·Esc를 가로챔.
+        예전에는 Tab이 메모장엔 탭 문자로 들어가고 카톡에선 포커스를 옮겨, 교정 적용 위치가 어긋났음"""
+        if not self.is_active or data.vkCode not in (self._VK_TAB, self._VK_ESC):
+            return True
+        if msg not in (self._WM_KEYDOWN, self._WM_KEYUP) or not self.is_card_open():
+            return True  # Alt+Tab(WM_SYSKEYDOWN) 등은 그대로 통과
+        # 아무 수식키 없이 누른 Tab·Esc만 (Ctrl+Tab, Shift+Tab, Win+Tab은 그대로 통과)
+        if any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+            return True
+        if msg == self._WM_KEYDOWN:
+            handler = self.on_tab_pressed if data.vkCode == self._VK_TAB else self.on_escape_pressed
+            if handler:
+                threading.Thread(target=handler, daemon=True).start()  # 훅 안에서는 오래 걸리는 일을 하지 않음
+        self.listener.suppress_event()
 
     def stop(self):
         if self.listener:
@@ -177,13 +201,13 @@ class KeyboardPerceptionManager:
 
         try:
             # 1. 핫키 / 특수키 처리
-            if key == keyboard.Key.esc:
-                if self.on_escape_pressed:
-                    self.on_escape_pressed()
-                return
-            elif key == keyboard.Key.tab:
-                if self.on_tab_pressed:
-                    self.on_tab_pressed()
+            # (팝업이 떠 있을 때의 Tab·Esc는 _win32_filter가 먼저 가로채 처리하므로 여기까지 오지 않음.
+            #  팝업이 없을 때 다른 프로그램에서 누른 Tab·Esc는 Opne와 상관없으므로 무시)
+            if key in (keyboard.Key.esc, keyboard.Key.tab):
+                if self.is_card_open():
+                    handler = self.on_escape_pressed if key == keyboard.Key.esc else self.on_tab_pressed
+                    if handler:
+                        handler()
                 return
 
             # 검사 시점은 여러 개를 함께 켤 수 있음 (설정 창 체크박스)
@@ -359,6 +383,14 @@ class KeyboardPerceptionManager:
         self.last_check_time = time.time()
 
         self.on_text_ready(target_text, is_final)
+
+    def mark_field_checked(self):
+        """Tab으로 교정을 적용한 뒤: 지금 입력창 내용 전체를 '검사 완료'로 기록해 다시 검사하지 않음"""
+        self.clear_buffer()
+        text = WindowsUIAccessibility.get_focused_input_text()
+        if text:
+            self.checked_prefix = text
+            self.last_inspected_text = text
 
     def clear_buffer(self):
         with self.lock:

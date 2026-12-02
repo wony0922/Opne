@@ -15,6 +15,7 @@ from typing import Callable, Dict, Any, Optional
 
 from core import ui_theme as T
 from core.ui_settings import SettingsDialog
+from core.ui_vocab import VocabDialog
 
 # AI 상태 점 색상 (main.py에서 넘기는 기존 색상을 밝은 배경에 맞게 보정)
 _STATUS_DOT_COLORS = {
@@ -103,6 +104,8 @@ class LinterDashboardUI:
                                      fg=T.TEXT, bg=T.CARD_SUBTLE)
         self.status_badge.pack(side="left", padx=(4, 0))
 
+        T.make_button(right_box, text="단어장", command=self.open_vocab, kind="secondary",
+                      size=10, padx=14, pady=6).pack(side="left", padx=(0, 8))
         T.make_button(right_box, text="설정", command=self.open_settings, kind="secondary",
                       size=10, padx=14, pady=6).pack(side="left", padx=(0, 8))
 
@@ -302,11 +305,20 @@ class LinterDashboardUI:
             for item in self.history_tree.get_children():
                 self.history_tree.delete(item)
 
+    def open_vocab(self):
+        """사용자 단어장 보기·삭제·추가 창 (main에서 self.memory를 넣어 줌)"""
+        memory = getattr(self, "memory", None)
+        if self.root and memory is not None:
+            if not hasattr(self, "_vocab_dialog"):
+                self._vocab_dialog = VocabDialog(self.root, memory)
+            self._vocab_dialog.open()
+
     def open_settings(self):
         """검사 시점 / 재검사 간격 / Gemini 사용 시점 등 설정 창 열기"""
         if self.root:
             if not hasattr(self, "_settings_dialog"):
-                self._settings_dialog = SettingsDialog(self.root)
+                self._settings_dialog = SettingsDialog(
+                    self.root, on_saved=lambda: getattr(self, "on_settings_saved", None) and self.on_settings_saved())
             self._settings_dialog.open()
 
     def _on_toggle_clicked(self):

@@ -84,6 +84,20 @@ class LongTermMemory:
             self.data["user_vocabulary"].append(word)
             self.save_memory()
 
+    def remove_user_words(self, words) -> int:
+        """[11강 Long-term Memory] 사용자가 단어장 화면에서 고른 단어 삭제. 지운 개수를 돌려줌"""
+        targets = {w.strip() for w in words}
+        vocab = self.data.setdefault("user_vocabulary", [])
+        kept = [w for w in vocab if w not in targets]
+        removed = len(vocab) - len(kept)
+        if removed:
+            self.data["user_vocabulary"] = kept
+            self.save_memory()
+        return removed
+
+    def user_words(self) -> list:
+        return list(self.data.get("user_vocabulary", []))
+
     def is_known_user_word(self, word: str) -> bool:
         """사용자 등록 단어인지 확인"""
         return word.strip() in self.data.get("user_vocabulary", [])

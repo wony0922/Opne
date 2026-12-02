@@ -13,6 +13,8 @@ import config
 from core import api_usage, local_evaluator
 from core.korean_rules import KoreanRuleEngine
 from core.transformer_model import TransformerSpellChecker
+from core.settings import settings
+import threading
 
 PROMPT_SYSTEM = """당신은 코드 에디터의 린터(Linter)처럼 실시간으로 한국어 글쓰기를 검사하고 안내하는 'AI 에이전트 린터'입니다.
 사용자가 작성한 문장을 정밀 분석하여 맞춤법, 띄어쓰기, 오탈자, 어색한 문맥을 찾아내고 친절한 수정 안내를 제공하세요.
@@ -67,27 +69,43 @@ class LLMClient:
         # 04강: 오픈소스 트랜스포머(KoGrammar) — API 키가 없을 때만 쓰는 예비 모델.
         # 키가 있으면 한 번도 호출되지 않으므로 불러오지 않음 (메모리·시작 시간 절약)
         self.transformer_checker = None if config.HAS_CLOUD_LLM else TransformerSpellChecker()
+        self._checker_lock = threading.Lock()
+
+    def local_checker(self):
+        """로컬 KoGrammar (키가 있어 처음에 안 불러왔다면, 로컬 전용 모드를 켰을 때 그때 불러옴)"""
+        with self._checker_lock:
+            if self.transformer_checker is None:
+                self.transformer_checker = TransformerSpellChecker()
+            return self.transformer_checker
+
+    @staticmethod
+    def cloud_allowed() -> bool:
+        return not settings.get("local_only")
 
     def proofread(self, text: str, rag_context: str = "", user_vocab: list = None, protected=None) -> dict:
         """
         맞춤법/문맥 교정 수행 (트랜스포머 모델 및 LLM/규칙 엔진)
         """
         # 1. 사용자가 명시적으로 Gemini/OpenAI API 키를 설정한 경우 클라우드 LLM 사용
-        if self.provider == "gemini" and self.gemini_key and not self.gemini_key.startswith("your_gemini"):
+        cloud = self.cloud_allowed()  # 로컬 전용 모드면 키가 있어도 클라우드를 부르지 않음
+        if cloud and self.provider == "gemini" and self.gemini_key and not self.gemini_key.startswith("your_gemini"):
             user_vocab_str = ", ".join(user_vocab) if user_vocab else "없음"
             user_prompt = f"""[사용자 개인 단어장]: {user_vocab_str}
 [참고 맞춤법 규정]:\n{rag_context if rag_context else "관련 규정 없음"}
 [검사 대상 텍스트]:\n{text}"""
             return self._call_gemini(user_prompt, text)
-        elif self.provider == "openai" and self.openai_key and not self.openai_key.startswith("your_openai"):
+        elif cloud and self.provider == "openai" and self.openai_key and not self.openai_key.startswith("your_openai"):
             user_vocab_str = ", ".join(user_vocab) if user_vocab else "없음"
             user_prompt = f"""[사용자 개인 단어장]: {user_vocab_str}
 [참고 맞춤법 규정]:\n{rag_context if rag_context else "관련 규정 없음"}
 [검사 대상 텍스트]:\n{text}"""
             return self._call_openai(user_prompt, text)
-        elif self.transformer_checker is not None:
-            # 2. API 키가 없으면 로컬 KoGrammar 후보를 Evaluator로 검사해 통과한 것만 사용
-            return local_evaluator.proofread(self.transformer_checker, text, protected or ())
+        elif self.transformer_checker is not None or not cloud:
+            # 2. API 키가 없거나 로컬 전용 모드면 로컬 KoGrammar 후보를 Evaluator로 검사해 통과한 것만 사용
+            checker = self.local_checker()
+            if not checker.is_loaded:
+                return self._fallback_rule_engine(text)  # 모델을 불러오는 동안은 규칙 엔진으로
+            return local_evaluator.proofread(checker, text, protected or ())
         else:
             return self._fallback_rule_engine(text)
 

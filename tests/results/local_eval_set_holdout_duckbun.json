@@ -1,0 +1,326 @@
+{
+  "mode": "local",
+  "tag": "eval_set_holdout_duckbun",
+  "error_fixed": 29,
+  "error_total": 34,
+  "false_positive": 0,
+  "normal_total": 8,
+  "by_type": {
+    "표기": {
+      "정답": 16,
+      "틀린 교정": 2
+    },
+    "띄어쓰기": {
+      "정답": 5,
+      "틀린 교정": 1
+    },
+    "조사·어미": {
+      "정답": 5
+    },
+    "혼동어": {
+      "정답": 3,
+      "놓침": 2
+    },
+    "정상": {
+      "정답": 8
+    }
+  },
+  "api_usage": {},
+  "seconds": 28.9,
+  "rows": [
+    {
+      "type": "표기",
+      "input": "제가 내일 전화드릴께요",
+      "expected": "제가 내일 전화드릴게요",
+      "output": "제가 내일 전화드릴게요",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "이따 연락 줄께",
+      "expected": "이따 연락 줄게",
+      "output": "이따 연락 줄게",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "그거 내가 가질꺼야",
+      "expected": "그거 내가 가질 거야",
+      "output": "그거 내가 가질 거야",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "오늘이 몇일이지",
+      "expected": "오늘이 며칠이지",
+      "output": "오늘이 몇 일이지",
+      "verdict": "틀린 교정"
+    },
+    {
+      "type": "표기",
+      "input": "틈틈히 공부했어",
+      "expected": "틈틈이 공부했어",
+      "output": "틈틈이 공부했어",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "오랫만이야 친구",
+      "expected": "오랜만이야 친구",
+      "output": "오랜만이야 친구",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "왠일이야 진짜",
+      "expected": "웬일이야 진짜",
+      "output": "웬일이야 진짜",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "합격하게 되서 다행이다",
+      "expected": "합격하게 돼서 다행이다",
+      "output": "합격하게 돼서 다행이다",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "숙제 다 됬어?",
+      "expected": "숙제 다 됐어?",
+      "output": "숙제 다 됐어?",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "이번 역활은 내가 맡을게",
+      "expected": "이번 역할은 내가 맡을게",
+      "output": "이번 역할은 내가 맡을게",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "설레임이 가득해",
+      "expected": "설렘이 가득해",
+      "output": "설렘이 가득해",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "고마어 정말",
+      "expected": "고마워 정말",
+      "output": "고마워 정말",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "희안한 일이네",
+      "expected": "희한한 일이네",
+      "output": "희한한 일이네",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "어떻해 큰일났다",
+      "expected": "어떡해 큰일났다",
+      "output": "어떡해 큰일났다",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "다음에 봬요 아니 뵈요",
+      "expected": "다음에 봬요 아니 봬요",
+      "output": "다음에 봬요 아니 봬요",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "넓직한 방이 좋아",
+      "expected": "널찍한 방이 좋아",
+      "output": "널찍한 방이 좋아",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "삼가해 주세요",
+      "expected": "삼가 주세요",
+      "output": "삼가 주세요",
+      "verdict": "정답"
+    },
+    {
+      "type": "표기",
+      "input": "애기가 너무 귀여어",
+      "expected": "애기가 너무 귀여워",
+      "output": "아기가 너무 귀여워",
+      "verdict": "틀린 교정"
+    },
+    {
+      "type": "띄어쓰기",
+      "input": "내가 할수있는 일",
+      "expected": "내가 할 수 있는 일",
+      "output": "내가 할 수 있는 일",
+      "verdict": "정답"
+    },
+    {
+      "type": "띄어쓰기",
+      "input": "그런걸 왜 해",
+      "expected": "그런 걸 왜 해",
+      "output": "그런 걸 왜 해",
+      "verdict": "정답"
+    },
+    {
+      "type": "띄어쓰기",
+      "input": "먹은지 오래됐어",
+      "expected": "먹은 지 오래됐어",
+      "output": "먹은 지 오래됐어",
+      "verdict": "정답"
+    },
+    {
+      "type": "띄어쓰기",
+      "input": "갈수밖에 없었어",
+      "expected": "갈 수밖에 없었어",
+      "output": "갈 수밖에 없었어",
+      "verdict": "정답"
+    },
+    {
+      "type": "띄어쓰기",
+      "input": "볼일이 있어서 먼저 갈게",
+      "expected": "볼일이 있어서 먼저 갈게",
+      "output": "볼 일이 있어서 먼저 갈게",
+      "verdict": "틀린 교정"
+    },
+    {
+      "type": "띄어쓰기",
+      "input": "읽을책이 많아",
+      "expected": "읽을 책이 많아",
+      "output": "읽을 책이 많아",
+      "verdict": "정답"
+    },
+    {
+      "type": "조사·어미",
+      "input": "밥을 먹었는대 또 배고파",
+      "expected": "밥을 먹었는데 또 배고파",
+      "output": "밥을 먹었는데 또 배고파",
+      "verdict": "정답"
+    },
+    {
+      "type": "조사·어미",
+      "input": "돈이 업어서 못 가",
+      "expected": "돈이 없어서 못 가",
+      "output": "돈이 없어서 못 가",
+      "verdict": "정답"
+    },
+    {
+      "type": "조사·어미",
+      "input": "벌써 다 햇어",
+      "expected": "벌써 다 했어",
+      "output": "벌써 다 했어",
+      "verdict": "정답"
+    },
+    {
+      "type": "조사·어미",
+      "input": "그 영화 재밋더라",
+      "expected": "그 영화 재밌더라",
+      "output": "그 영화 재밌더라",
+      "verdict": "정답"
+    },
+    {
+      "type": "조사·어미",
+      "input": "우리 같이 하자구나",
+      "expected": "우리 같이 하자꾸나",
+      "output": "우리 같이 하자꾸나",
+      "verdict": "정답"
+    },
+    {
+      "type": "혼동어",
+      "input": "계좌이체로 결재했어요",
+      "expected": "계좌이체로 결제했어요",
+      "output": "계좌이체로 결제했어요",
+      "verdict": "정답"
+    },
+    {
+      "type": "혼동어",
+      "input": "친구로써 하는 말이야",
+      "expected": "친구로서 하는 말이야",
+      "output": "친구로서 하는 말이야",
+      "verdict": "정답"
+    },
+    {
+      "type": "혼동어",
+      "input": "감기가 빨리 낳았으면 좋겠다",
+      "expected": "감기가 빨리 나았으면 좋겠다",
+      "output": "감기가 빨리 낳았으면 좋겠다",
+      "verdict": "놓침"
+    },
+    {
+      "type": "혼동어",
+      "input": "퀴즈 답을 다 맞췄어",
+      "expected": "퀴즈 답을 다 맞혔어",
+      "output": "퀴즈 답을 다 맞췄어",
+      "verdict": "놓침"
+    },
+    {
+      "type": "혼동어",
+      "input": "회사 일을 맞추고 퇴근했어",
+      "expected": "회사 일을 마치고 퇴근했어",
+      "output": "회사 일을 마치고 퇴근했어",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "서류 결재를 올렸습니다",
+      "expected": "서류 결재를 올렸습니다",
+      "output": "서류 결재를 올렸습니다",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "시간을 맞추기 어렵다",
+      "expected": "시간을 맞추기 어렵다",
+      "output": "시간을 맞추기 어렵다",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "답이 틀려서 다시 풀었어",
+      "expected": "답이 틀려서 다시 풀었어",
+      "output": "답이 틀려서 다시 풀었어",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "아이를 낳았다는 소식",
+      "expected": "아이를 낳았다는 소식",
+      "output": "아이를 낳았다는 소식",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "그 사람 말로는 비가 온대",
+      "expected": "그 사람 말로는 비가 온대",
+      "output": "그 사람 말로는 비가 온대",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "업무가 많아서 바빠요",
+      "expected": "업무가 많아서 바빠요",
+      "output": "업무가 많아서 바빠요",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "이따 저녁에 전화할게",
+      "expected": "이따 저녁에 전화할게",
+      "output": "이따 저녁에 전화할게",
+      "verdict": "정답"
+    },
+    {
+      "type": "정상",
+      "input": "주말에 뭐 할 거야",
+      "expected": "주말에 뭐 할 거야",
+      "output": "주말에 뭐 할 거야",
+      "verdict": "정답"
+    }
+  ]
+}

@@ -62,3 +62,23 @@ class TextPreprocessor:
     def extract_tokens(text: str) -> List[str]:
         """기본 단어 단위 토큰화"""
         return re.findall(r'[\w가-힣]+', text)
+
+
+def keep_words(before: str, after: str, protected) -> str:
+    """after에서 바뀐 부분 중, before의 보호 단어(조사 붙은 형태 포함)가 들어간 곳은 before대로 되돌림.
+    (규칙이 고친 말을 다시 쪼개지 않게 하거나, 단어장·무시한 오류를 교정문에서 원래대로 돌릴 때 사용)"""
+    import difflib
+    protected = {p.strip() for p in protected if p and p.strip()}
+    if not protected:
+        return after
+    a, b = before.split(), after.split()
+    out = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        chunk = " ".join(a[i1:i2])  # 바뀐 원문 부분 (여러 어절일 수 있음: '아시는분' → '아시는 분' 등)
+        hit = any(p in w for w in a[i1:i2] for p in protected) or \
+            any(" " in p and chunk and chunk in p for p in protected)
+        if op != "equal" and hit:
+            out.extend(a[i1:i2])
+        else:
+            out.extend(b[j1:j2])
+    return " ".join(out)
