@@ -93,7 +93,7 @@ flowchart TD
 
 이미지를 누르면 영상이 열립니다. (영상 파일은 [demo](demo) 폴더에 있습니다)
 
-| 1. 기본 사용 (55초) | 2. 단축키 검사 · 설정 · 단어장 (38초) | 3. Tab으로 자동 교정 (10초) |
+| 1. 기본 사용 (55초) | 2. 단축키 검사 · 설정 · 단어장 (38초) | 3. Tab으로 자동 교정 (15초, 1.5배속) |
 | :---: | :---: | :---: |
 | [![기본 사용](demo/demo_1_basic.jpg)](demo/demo_1_basic.mp4) | [![단축키 검사·설정·단어장](demo/demo_2_hotkey_settings.jpg)](demo/demo_2_hotkey_settings.mp4) | [![Tab 자동 교정](demo/demo_3_tab_autofix.jpg)](demo/demo_3_tab_autofix.mp4) |
 | 메모장·카카오톡·브라우저에서 글을 쓰면 실시간으로 틀린 말을 찾아 팝업으로 안내 | `Ctrl + Alt + Space`로 입력창 전체 검사, 설정 창과 단어장 사용 | 팝업이 떠 있을 때 `Tab`을 누르면 입력창의 틀린 부분만 교정안으로 바뀜 |
